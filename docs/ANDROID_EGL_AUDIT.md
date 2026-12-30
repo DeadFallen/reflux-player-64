@@ -520,3 +520,14 @@ Sampling adds a small number of state queries per game tick and no per-frame log
 **Expected effect:** Reduce redundant transform propagation during unchanged Femme poses. This is a low-risk CPU/render-command cleanup, not a claimed fix for the measured 6 FPS collapse; the capture showed very high RHI and GPU times, and this change does not reduce GPU shader or video-decoder workload.
 
 **Validation status:** Source-level edit and diff inspection only. No Unreal/Android build or device benchmark has been run. Verify moving, stationary, near-camera and movie-transition poses, then compare repeated match captures. Revert if any transform drift or visual discontinuity appears.
+
+
+## E-030. Avoid redundant Femme mouth material updates (2026-12-31)
+
+**Finding:** `ADGFemme::MouthTick()` evaluated the current media time and submitted MouthTex, MouthRect and MouthOn material parameters on every actor tick, even though the mouth animation frame is driven by the movie clock (normally 24 fps). The mouth-open state itself is already rate-limited to about 12 Hz.
+
+**Change:** Cache the last applied mouth state, movie name and mouth animation frame. Keep evaluating the movie clock so lip-sync remains tied to the media timeline, but skip material parameter writes while all three values are unchanged. MouthOff is submitted only when transitioning to a state/movie without a mouth texture or when a previously active mouth becomes unavailable.
+
+**Expected effect:** Reduce repeated dynamic-material updates from game-tick frequency to actual mouth-frame/state changes. This is a CPU/render-command reduction candidate; it does not reduce decoder work, video texture upload cost, scene draw calls or GPU shader cost.
+
+**Validation status:** Source-level change and repository readback only. No Android/Unreal build or device run. Verify lip-sync through movie transitions, silence/open/close thresholds, missing mouth clips and loop boundaries. The first performance milestone remains sustained 24 FPS in the gameplay field at the pinned 100% render scale.
