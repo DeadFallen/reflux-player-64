@@ -361,3 +361,14 @@ This two-player overlap is intentional gap-free switching. It can temporarily re
 Source audit confirms that search/event code can hide the Femme actor without pausing or closing its current UMediaPlayer. ADGFemme::Tick() does not gate media processing on actor visibility. A hidden standby/action movie may therefore continue decoding while its plane is not rendered.
 
 This is not a direct explanation for the supplied match capture because Match explicitly makes Femme visible. Treat it as a separate optimization candidate. Before changing lifecycle, compare 20–30 second hidden-vs-visible standby captures and verify that pause/resume preserves the double-buffer swap, looping and last-frame behavior.
+## 14. Video lifecycle instrumentation for the next device capture
+
+The first Femme swap and timeout diagnostics were capped at 3 and 8 events respectively, so later match transitions could be absent from the report. UI overlay movie players had no equivalent lifecycle notes.
+
+Diagnostic instrumentation is now added:
+- log every Femme movie open with slot/loop/wait mode;
+- log every visible swap with time-to-first-visible-frame, texture dimensions and old slot state before close;
+- log every no-picture timeout;
+- log UI movie open and close events with image widget, loop mode, screen age and player state.
+
+No media behavior or decoder policy changed. The next report should correlate these timestamped notes with Android MediaCodec configure/start/stop/release and BufferQueue events. Compare the exact match transition, not just the total number of codec IDs. Continue to keep Android render scale fixed at 100%.
