@@ -134,7 +134,20 @@ void ADGFemme::Ended(int32 I)
 
 void ADGFemme::Tick(float Dt)
 {
-	Super::Tick(Dt); MoveT += Dt; Pose(); MouthTick();
+	Super::Tick(Dt);
+	const bool bHidden = IsHidden();
+	if (!bVisibilityLogged || bHidden != bWasHidden)
+	{
+		auto State = [](UMediaPlayer* P) -> const TCHAR*
+		{
+			return !P ? TEXT("missing") : P->IsPlaying() ? TEXT("playing") : P->IsPaused() ? TEXT("paused") : P->IsPreparing() ? TEXT("preparing") : P->IsReady() ? TEXT("ready") : TEXT("closed");
+		};
+		DGCrumb(FString::Printf(TEXT("film: visibility %s current %s shown %s pending %d front %d [%s] back %d [%s]"),
+			bHidden ? TEXT("hidden") : TEXT("visible"), *Current.ToString(), *Shown.ToString(), bPending ? 1 : 0,
+			Front, State(Players[Front]), 1 - Front, State(Players[1 - Front])));
+		bVisibilityLogged = true; bWasHidden = bHidden;
+	}
+	MoveT += Dt; Pose(); MouthTick();
 	if (LetGo > 0 && (LetGo -= Dt) <= 0 && !bPending && bEnded) Textures[Front]->SetMediaPlayer(nullptr);
 	if (!bPending && StartIn > 0) { if (--StartIn == 0) Players[Front]->Play(); return; }
 	if (!bPending && HoldT > 0) { HoldT -= Dt; if (HoldT <= 0) Players[Front]->Play(); return; } // PlayFamAnim's HoldFirstFrame
