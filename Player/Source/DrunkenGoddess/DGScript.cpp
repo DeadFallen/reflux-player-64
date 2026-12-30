@@ -614,12 +614,12 @@ void UDGDirector::Camera(float Dt)
 		// another speed must not make the wave jump, so a new level's speed only counts once it is reached
 		Dk(TEXT("SpeedX"), -Sp[FMath::RoundToInt(L)]); Dk(TEXT("SpeedY"), -Sp[FMath::RoundToInt(L)]);
 	}
-	if (!FrostFx) { FrostFx = FDGAssets::Dyn(FDGAssets::Mat(TEXT("/Game/DG/Materials/M_DG_Frost.M_DG_Frost")), this); LookNow = -1; }
+	if (!FrostFx) { FrostFx = FDGAssets::Dyn(FDGAssets::Mat(TEXT("/Game/DG/Materials/M_DG_Frost.M_DG_Frost")), this); FrostAppliedAmount = -1.f; LookNow = -1; }
 	if (FrostFx)
 	{
 		// the cold restroom: a box turned by 30 degrees, fading over a metre around it (PostProcessVolume_2 of LV_Sandbox_MainGame_Light_Search)
 		float A = 0; if (bS && IsValid(Walker)) { const FVector L = FRotator(0, 30, 0).UnrotateVector(Walker->Eye() - FVector(-1359.9, -604.8, -464)), H(140, 200, 220); const FVector Ou(FMath::Max(FMath::Abs(L.X) - H.X, 0.), FMath::Max(FMath::Abs(L.Y) - H.Y, 0.), FMath::Max(FMath::Abs(L.Z) - H.Z, 0.)); A = FMath::Clamp(1 - Ou.Size() / 100, 0., 1.); }
-		FrostFx->SetScalarParameterValue(TEXT("Amount"), A); FrostWas = A;
+		if (FrostAppliedAmount != A) { FrostFx->SetScalarParameterValue(TEXT("Amount"), A); FrostAppliedAmount = A; } FrostWas = A;
 	}
 	// BCS_LevelLookSubsystem: another look starts from nothing and comes in over two seconds (FadeInDuration)
 	if (Key % 100 != LookWas) { LookWas = Key % 100; LookFade = 0; } LookFade = FMath::Min(LookFade + Dt / 2, 1.f);
