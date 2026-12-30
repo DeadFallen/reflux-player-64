@@ -503,3 +503,10 @@ A further source trace identified all relevant visibility transitions in the cur
 Added low-frequency diagnostic telemetry in ADGFemme::Tick(): the first observed visibility state and every subsequent hidden/visible transition now records the current/requested movie, last shown movie, pending-swap state, front/back slot indices and each player's coarse MediaPlayer state. The log is emitted only on initial observation or a visibility transition, not every frame.
 
 This is instrumentation only. It does not pause, stop, close, recreate or otherwise alter either decoder, and it does not claim that IsPlaying/IsReady exactly equals a live Android MediaCodec instance. Use the next report to correlate visibility transitions with film open/shown records and Android codec configure/start/stop/release events. No APK build or device runtime verification has been performed.
+## 18. Per-slot Femme MediaPlayer state transitions
+
+Visibility-only telemetry was not enough to reconstruct decoder overlap: a slot can enter/leave preparing, playing, paused or closed while Femme remains visible. Added a per-slot state transition trace in ADGFemme::Tick(). Each slot is sampled for the existing coarse UMediaPlayer state predicates, but a log line is emitted only when that state changes. The slot is tagged with the movie assigned at Open().
+
+This makes the two-slot handoff observable: opening the back slot, its preparation/playback, swap, and closing the former front slot can be correlated with Android MediaCodec configure/start/stop/release records. The trace reports UMediaPlayer state, not a guaranteed one-to-one MediaCodec count; the platform media framework may retain/reuse codec instances asynchronously.
+
+Sampling adds a small number of state queries per game tick and no per-frame log writes. No playback policy or texture binding was changed. Runtime/build verification remains pending.
