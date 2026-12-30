@@ -454,3 +454,10 @@ The existing `PhoneShadows()` policy is applied on layer changes, not every fram
 `UDGDirector::WallGlow()` previously submitted the same wall material vector parameter every frame when the selection pulse was inactive, even though its multiplier remained 1. Added a last-applied multiplier cache and skipped identical steady-state writes. The half-second animated pulse still updates at the original cadence, and cache state is invalidated when the wall material list is discarded.
 
 This is a narrow CPU/render-state submission cleanup with no intended image change. It does not address GPU shader cost or the large RHI/GPU values in the supplied report, and no FPS improvement is claimed before device measurement. Verify idle wall, pulse animation, pulse end, repeated selection cycles and material recreation. Build/device verification is pending.
+
+
+### E-036 implementation: cache stable drunk post-process parameters
+
+The camera tick previously called `SetScalarParameterValue()` for all nine `M_DG_Drunk` parameters on every frame. Added a per-director last-applied-value cache and skip identical writes. The cache is reset when the dynamic material instance is created. The existing interpolation and parameter values are unchanged; active fade/wave changes still propagate.
+
+This is a CPU-side render-state submission cleanup only. It does not reduce the post-process shader/pass cost and is not expected to solve the measured RHI/GPU bottleneck by itself. Validate transitions and debug toggles, especially `DGFxOff=drunk`, before treating it as complete. Build and device A/B are pending.
