@@ -510,3 +510,13 @@ Visibility-only telemetry was not enough to reconstruct decoder overlap: a slot 
 This makes the two-slot handoff observable: opening the back slot, its preparation/playback, swap, and closing the former front slot can be correlated with Android MediaCodec configure/start/stop/release records. The trace reports UMediaPlayer state, not a guaranteed one-to-one MediaCodec count; the platform media framework may retain/reuse codec instances asynchronously.
 
 Sampling adds a small number of state queries per game tick and no per-frame log writes. No playback policy or texture binding was changed. Runtime/build verification remains pending.
+
+## E-029. Skip redundant Femme pose transform updates (2026-12-31)
+
+**Finding:** `ADGFemme::Tick()` calls `Pose()` every tick. `Pose()` previously called `SetActorLocation()` and `Plane->SetRelativeScale3D()` unconditionally, including frames where the calculated pose and scale were unchanged. This can enqueue avoidable component-transform work on the game/render path during stationary periods.
+
+**Change:** Calculate the target scale once and call each transform setter only when the current value differs from the target by more than `KINDA_SMALL_NUMBER`. The existing position/scale formulas, animation clock, interpolation, camera-relative near pose, and update timing are unchanged.
+
+**Expected effect:** Reduce redundant transform propagation during unchanged Femme poses. This is a low-risk CPU/render-command cleanup, not a claimed fix for the measured 6 FPS collapse; the capture showed very high RHI and GPU times, and this change does not reduce GPU shader or video-decoder workload.
+
+**Validation status:** Source-level edit and diff inspection only. No Unreal/Android build or device benchmark has been run. Verify moving, stationary, near-camera and movie-transition poses, then compare repeated match captures. Revert if any transform drift or visual discontinuity appears.
