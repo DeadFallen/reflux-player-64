@@ -114,7 +114,7 @@ private:
 	// ---- match (DGMatch.cpp)
 	FDGCo Match(); FDGCo MatchStart(); FDGCo Bottles(); FDGCo Shuffle(); FDGCo Cards(); FDGCo UseCard(int32 I); FDGCo PickGlass(FString Guide, bool bCancel, TArray<int32> Allowed); FDGCo Drink(); FDGCo DrawCards(); FDGCo FamRule(); FDGCo SkillMovie(int32 Type, int32 Rank); FDGCo FrontFilm(FString File, FString Script, FDGArgsP A, bool bCard); bool bHoldLine = false; /* the next line waits for a click whatever its script says */ FDGCo ChangeAnim(); FDGCo OpenGlass(int32 G, FString Fx, FString Se, float Hold = 1.2f);
 	FDGCo Growth(FText Retry, bool bLeftOnly, bool bOver); FDGCo Win(); FDGCo LoadingPause();
-	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> DrunkFx;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> DrunkFx; TMap<FName, float> DrunkParamCache;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> DofFx;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> RadialFx;
 	/** BCS_NegaPulseSubsystem: armed when you drink 5 or more, starts .711 s into the sip; full strength only when that drink is one too many. */
