@@ -40,6 +40,7 @@ private:
 	UPROPERTY() TObjectPtr<UMediaTexture> Textures[2];
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
 	int32 Front = 0; bool bPending = false; bool bEnded = false; bool bStandby = true; bool bLooping = false; int32 Ready = 0; double Asked = 0; bool bBackEnded = false;
+	bool bVisibilityLogged = false; bool bWasHidden = false;
 	void NewTexture(int32 I); FName Current;
 	 TMap<FName, FDGMouthClip> Clips; UPROPERTY() TArray<TObjectPtr<UTexture2D>> MouthKeep;
 	int32 Mouth = 0; double MouthT = 0; float Loud = 0; FName Shown; void MouthTick();
