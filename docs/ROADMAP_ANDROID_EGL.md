@@ -346,3 +346,12 @@ This is a measurement-control change, not a performance optimization by itself. 
 2. Continue tracing the match-level video asset/script call path and decoder teardown/reopen behavior.
 3. Collect a new 100% report and compare it with the previous 80% capture. Keep scene, camera, quality, renderer and thermal state comparable.
 4. Isolate video playback before changing shadow, HDR, deferred shading or GPUScene settings.
+
+
+## 13. Femme media decoder lifetime audit
+
+The source audit found that Femme has a dedicated two-slot media pipeline, separate from UDGScreen movies. ADGFemme creates two UMediaPlayer and two UMediaTexture instances. Standby() starts a looping standby film. When PlayFam() requests another film, Open() closes/reconfigures the back slot while the current front slot remains alive; Tick() waits until the new texture has at least two ready frames, swaps it to the material, detaches the old texture and closes the old player.
+
+This two-player overlap is intentional gap-free switching. It can temporarily require two decoders, and a slow first frame can extend the overlap. Sequential MediaCodec IDs in logcat are not proof that all instances coexist. UI overlay movies created by UDGScreen::Movie() are a separate additional source of decoders.
+
+**Next diagnostics:** correlate DGCrumb film shown-after timing with MediaCodec configure/release and BufferQueue events; identify the current Femme movie at the FPS drop; count overlapping decoders; compare standby-only, standby-to-action transition, and UI overlay movie cases. Do not remove the double-buffer path until evidence shows it causes the stall, because doing so risks black frames or visible gaps.
