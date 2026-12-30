@@ -430,7 +430,13 @@ void UDGUI::ApplySettings(const TArray<int32>& N, const FString& Lang)
 		G->SetOverallScalabilityLevel(FMath::Clamp(Get(EDGSet::Quality) + 1, 1, 3));
 		DGCrumb(FString::Printf(TEXT("settings: quality %d, resolution %dx%d, frame rate choice %d, window mode %d"), Get(EDGSet::Quality), R.X, R.Y, Get(EDGSet::FrameRate), Get(EDGSet::WindowMode)));
 		UDGDirector::PhoneShadows(GetWorld(), Get(EDGSet::Quality));
-		const float Pct = bWindow || M.PrimaryDisplayHeight <= 0 || R == L.Last() ? 100.f : FMath::Clamp(100.f * FMath::Max(float(R.X) / M.PrimaryDisplayWidth, float(R.Y) / M.PrimaryDisplayHeight), 25.f, 100.f); G->SetResolutionScaleValueEx(Pct);
+#if PLATFORM_ANDROID
+		// Android performance baseline always uses native render scale.
+		const float Pct = 100.f;
+#else
+		const float Pct = bWindow || M.PrimaryDisplayHeight <= 0 || R == L.Last() ? 100.f : FMath::Clamp(100.f * FMath::Max(float(R.X) / M.PrimaryDisplayWidth, float(R.Y) / M.PrimaryDisplayHeight), 25.f, 100.f);
+#endif
+		G->SetResolutionScaleValueEx(Pct);
 		G->SetVSyncEnabled(Get(EDGSet::FrameRate) == 2); G->SetFrameRateLimit(Get(EDGSet::FrameRate) == 0 ? 30 : Get(EDGSet::FrameRate) == 1 ? 60 : 0);
 		if (!Testing())
 		{
