@@ -231,3 +231,46 @@
 3. Зафиксировать отдельные captures: обычная сцена без видео, активная сцена с анимациями, Femme/video.
 4. Разделить GPU timing от fallback frame duration и CPU Game/Render/RHI.
 5. Не вносить runtime optimization до первого воспроизводимого capture на Mali-G52 MC2.
+
+## 9. Уточнение E-009: фактическая активация PhoneRes найдена
+
+**Дата:** 2026-12-31  
+**Файл:** `Player/Source/DrunkenGoddess/DGUI.cpp`.
+
+Предыдущая формулировка E-009 о том, что вызов `PhoneRes` не найден, была неполной. Проверка полного `DGUI.cpp` обнаружила вызов в `UDGUI::ApplySettings()`:
+
+- `UDGDirector::PhoneRes(Pct, Get(EDGSet::FrameRate) == 0 ? 30 : 60)`;
+- перед этим задаётся масштаб разрешения через `UGameUserSettings::SetResolutionScaleValueEx(Pct)`;
+- `PhoneShadows(GetWorld(), Get(EDGSet::Quality))` вызывается там же;
+- `UDGDirector::Tick()` вызывает `PhoneResTick(Dt)`.
+
+### E-012. Адаптивное разрешение может не активироваться на первом запуске
+
+В `UDGUI::Initialize()` найдено условие:
+
+```cpp
+if (!bNew && !GIsEditor) ApplySettings(Settings->V, Settings->Language);
+```
+
+То есть при уже существующем сохранении настроек `ApplySettings` применяется при инициализации, а при создании нового объекта настроек (`bNew == true`) этот вызов пропускается. На Android при этом `AndroidEngine.ini` задаёт статический `r.ScreenPercentage=75`. Значения PhoneTune/LowTune инициализируются отдельно, но это само по себе не вызывает `PhoneRes`.
+
+**Подтверждённый вывод:** на первом запуске нет вызова `PhoneRes` из данного пути инициализации. Динамическая регулировка не активируется до последующего вызова `ApplySettings` (например, после изменения/применения настроек), если нет другого внешнего call site. Это нужно проверить на runtime, прежде чем менять стартовую инициализацию: вызов `ApplySettings` затрагивает не только ScreenPercentage, но и scalability, тени, frame cap, resolution/window setup и сохранение настроек.
+
+### E-013. Frame-rate budget и качество измерения
+
+- При `EDGSet::FrameRate == 0` в PhoneRes передаётся 30 FPS; для остальных вариантов передаётся 60 FPS. Значение 2 (unlimited/VSync) также получает бюджет 60 FPS, что может не соответствовать реальному режиму.
+- `PhoneResTick` использует `RHIGetGPUFrameCycles(0)`, если результат больше 1 ms; иначе подставляет `Dt * 1000`. Последнее — длительность игрового кадра, не GPU-only time.
+- При активном адаптивном разрешении `r.ScreenPercentage` меняется через CVar. `SetResolutionScaleValueEx(Pct)` задаёт начальное значение из настроек; при следующем ApplySettings исходный процент будет рассчитан заново.
+
+**Рекомендация для следующего изменения:** отдельно проверить режимы 30/60/unlimited и наличие GPU timing на Android GLES/Mali. Не менять frame-budget mapping до измерения и воспроизведения проблемы.
+
+### Runtime profiling checklist
+
+Для Development/Test build, если команды доступны в конкретной сборке UE:
+- `stat unit` — Game/Draw/RHI frame timing;
+- `stat gpu` — GPU pass timings, если поддерживаются RHI/драйвером;
+- `stat scenerendering` и `stat slate` — renderer/UI overhead;
+- `stat rhi` — RHI counters;
+- `csvprofile start` / `csvprofile stop` — CSV capture, если включён CSV profiler.
+
+На Android production/Shipping build консольные команды могут быть недоступны. В этом случае использовать отдельный диагностический Development build или Android GPU Inspector/Perfetto. Не включать постоянный verbose profiling в release. Собирать одинаковые captures для GLES: стартовая сцена, активная сцена, Femme/video; повторить после прогрева и с контролем температуры. Для каждого capture отдельно записывать режим frame cap и фактический ScreenPercentage.
