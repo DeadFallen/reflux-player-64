@@ -120,7 +120,10 @@ void ADGFemme::Pose()
 		// in front of everything on the counter: nearer to the camera and smaller by as much, so that she looks the same
 		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager) { P = FMath::Lerp(P, PC->PlayerCameraManager->GetCameraLocation(), Move.NearBy); S *= 1 - Move.NearBy; }
 	}
-	SetActorLocation(P); Plane->SetRelativeScale3D(FVector(2.816f, 1.584f, 1.f) * S);
+	const FVector TargetScale = FVector(2.816f, 1.584f, 1.f) * S;
+	// Avoid enqueueing redundant component transform updates while the pose is stationary.
+	if (!GetActorLocation().Equals(P, KINDA_SMALL_NUMBER)) SetActorLocation(P);
+	if (!Plane->GetRelativeScale3D().Equals(TargetScale, KINDA_SMALL_NUMBER)) Plane->SetRelativeScale3D(TargetScale);
 }
 
 /** At the end the Mac's player jumps back to the first picture, so the texture lets go of it first and keeps the last one. */
