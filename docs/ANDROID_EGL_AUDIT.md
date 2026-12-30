@@ -490,3 +490,16 @@ The UI movie pool is keyed by `UImage*`. Calling `UDGScreen::Movie()` again for 
 **Expected effect:** make UI decoder replacement explicit and improve correlation between source replacement and MediaCodec lifecycle events. It may reduce transient decoder overlap during UI movie transitions, but does not prove or claim to fix the match-scene 6 FPS stall.
 
 **Verification:** source-level inspection only. No Unreal/APK build, Actions run, or device runtime test was performed. On-device follow-up: inspect `movie-ui: replace` and `movie-ui: close` entries alongside MediaCodec release/create events and the RHI/GPU frame-time series.
+
+## 17. Femme visibility and decoder-state transition telemetry (2026-12-31)
+
+A further source trace identified all relevant visibility transitions in the current gameplay flow:
+
+- Search setup hides Femme; ShowSearchFam, HideSearchFam and the SearchMode_Fam script layer toggle actor visibility.
+- Match entry explicitly makes Femme visible and starts the idle animation. Therefore hidden playback is a separate Search/event workload, not an explanation for the supplied match FPS collapse.
+- PlayFam() can also change visibility based on Search mode and whether the requested animation is the MainGame idle loop. The visibility policy is script-driven, not tied to decoder lifetime.
+- The two-slot player state is not exposed by actor visibility alone. Pausing/closing on hide would risk breaking predecode, standby continuity and the next visible transition.
+
+Added low-frequency diagnostic telemetry in ADGFemme::Tick(): the first observed visibility state and every subsequent hidden/visible transition now records the current/requested movie, last shown movie, pending-swap state, front/back slot indices and each player's coarse MediaPlayer state. The log is emitted only on initial observation or a visibility transition, not every frame.
+
+This is instrumentation only. It does not pause, stop, close, recreate or otherwise alter either decoder, and it does not claim that IsPlaying/IsReady exactly equals a live Android MediaCodec instance. Use the next report to correlate visibility transitions with film open/shown records and Android codec configure/start/stop/release events. No APK build or device runtime verification has been performed.
