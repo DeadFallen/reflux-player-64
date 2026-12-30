@@ -274,3 +274,41 @@ if (!bNew && !GIsEditor) ApplySettings(Settings->V, Settings->Language);
 - `csvprofile start` / `csvprofile stop` — CSV capture, если включён CSV profiler.
 
 На Android production/Shipping build консольные команды могут быть недоступны. В этом случае использовать отдельный диагностический Development build или Android GPU Inspector/Perfetto. Не включать постоянный verbose profiling в release. Собирать одинаковые captures для GLES: стартовая сцена, активная сцена, Femme/video; повторить после прогрева и с контролем температуры. Для каждого capture отдельно записывать режим frame cap и фактический ScreenPercentage.
+## 9. Проверка реальных call sites PhoneRes и PhoneShadows
+
+**Дата:** 2026-12-31  
+**Статус:** исходниковая проверка завершена; runtime activation ещё не измерена.
+
+- UDGDirector::PhoneRes вызывается из UDGUI::ApplySettings() в DGUI.cpp. Вызов передаёт Pct и budget 30 FPS только для FrameRate == 0, во всех остальных режимах передаёт 60 FPS.
+- UDGDirector::PhoneResTick вызывается в начале UDGDirector::Tick() в DGScript.cpp. Сам UDGDirector имеет IsTickable() { return !IsTemplate() && bRunning; }, поэтому адаптация не обновляется, когда director не выполняет игровой сценарий. Сравнение FPS в меню и сцене должно учитывать это различие.
+- UDGUI::Initialize() пропускает прямой вызов ApplySettings() для новой установки (bNew == true). Однако Android viewport resize callback зарегистрирован до этого условия. Он вызывает ApplySettings() через 0,1 с, если Screen().PrimaryDisplayHeight > 0 и высота отличается от SizedFor. SizedFor инициализируется нулём. Поэтому на первом запуске PhoneRes может активироваться после resize event; гарантировать отсутствие активации без runtime capture нельзя.
+- PhoneShadows вызывается как из ApplySettings(), так и из UDGDirector::Layer() при переключении actor tags/освещения. Это подтверждает повторное применение политики теней, но не доказывает её стоимость в кадре: вызов не является per-frame hook.
+- PhoneResTick() использует RHIGetGPUFrameCycles(0), если результат больше 1 ms; иначе использует Dt * 1000. Fallback — длительность кадра, а не GPU-only timing. В логах и профилях эти источники нельзя объединять под названием GPU time.
+
+### E-014. First-run PhoneRes activation зависит от viewport resize event
+
+**Файлы:** DGUI.cpp, DGUI.h.
+
+Новая установка не вызывает ApplySettings() непосредственно из Initialize(), но регистрирует Android ViewportResizedEvent callback. Поле SizedFor начинается с нуля, поэтому первое событие с валидной высотой экрана должно пройти условие H != SizedFor и отложенно вызвать ApplySettings(). Реальный порядок и наличие события на Android ещё не подтверждены на устройстве.
+
+**Решение:** не менять стартовый lifecycle и не вызывать весь ApplySettings() без runtime доказательства. Сначала снять холодный старт на чистой установке, записать r.ScreenPercentage, GResMax (если доступен через диагностику) и логи settings:.
+
+### E-015. Adaptive resolution tick привязан к активному UDGDirector
+
+**Файлы:** DGDirector.h, DGScript.cpp.
+
+UDGDirector::IsTickable() возвращает bRunning; PhoneResTick() находится внутри UDGDirector::Tick(). Следовательно, динамическое разрешение получает новые samples только в активном gameplay/script lifecycle. Меню, загрузочные промежутки и состояния после Stop() не дают samples через этот механизм. Это не обязательно ошибка, но baseline должен явно разделять меню и игровые сцены.
+
+### E-016. Unlimited/VSync budget остаётся фиксированным на 60 FPS
+
+ApplySettings() включает VSync при FrameRate == 2 и снимает frame-rate limit (0), однако PhoneRes() получает 60 FPS budget для любого значения FrameRate, кроме 0. На дисплеях с частотой выше 60 Hz adaptive resolution может оценивать нагрузку по более мягкому бюджету, чем фактическая частота обновления. На 60 Hz это соответствует текущему поведению. Не менять mapping до проверки реального display refresh rate, VSync и frame pacing на целевом устройстве.
+
+## 10. Диагностический план следующего прохода
+
+1. Сравнить чистую установку и сохранённые настройки: холодный запуск, первый viewport resize, вход в первую сцену, открытие/закрытие меню.
+2. Записать фактические r.ScreenPercentage, r.MobileContentScaleFactor, display refresh rate, frame cap/VSync и renderer string.
+3. В одинаковой сцене получить stat unit, stat gpu, stat scenerendering, stat slate, stat rhi и CSV capture, если эти команды доступны в используемой Development-сборке.
+4. Отдельно помечать GPU frame cycles и fallback Dt * 1000; если GPU timing не поддерживается/возвращает недостоверные значения, использовать Perfetto/Android GPU Inspector как независимый источник.
+5. Сравнить активный gameplay tick с меню, где UDGDirector::IsTickable() false. Не трактовать отсутствие dynamic resolution в меню как отсутствие работы механизма в игре.
+
+Runtime APK, device capture и Actions в этом проходе не запускались. Изменения исходников не вносились.
