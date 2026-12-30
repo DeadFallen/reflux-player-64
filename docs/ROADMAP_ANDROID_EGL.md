@@ -426,3 +426,8 @@ Do not infer physical codec count from UMediaPlayer state alone. Validate agains
 ### Follow-up after E-031: measure UI tick cost before changing cadence
 
 Source review found that UDGScreen::NativeTick() calls UDGFitText::Fit() for every registered fitted text widget on each widget tick, and polls GetDuration()/GetTime() for every active non-looping UI movie. These are candidate Game Thread costs, not confirmed causes of the gameplay collapse. The next code change should be a bounded, low-overhead aggregate measurement of active Fit/movie counts and elapsed time, not an arbitrary polling-rate reduction. Preserve media callback timing and layout invalidation semantics. In parallel, continue identifying match-only render passes and scene features that can account for the much larger RHI/GPU frame cost. No render quality or resolution reduction is approved without an A/B measurement and visual correctness check.
+
+
+### E-032 implementation: bounded UI tick timing
+
+Added a low-frequency aggregate timer to UDGScreen::NativeTick() for the existing text-fit pass and non-looping UI movie end polling. It emits one ui-tick summary per approximately 10-second window, including average microseconds per valid Fit call, average microseconds per active media poll, and peak per-screen counts. No cadence, media callback, layout, or rendering behavior was changed. The instrumentation is intended to decide whether UI work deserves optimization; it is not itself an FPS optimization. Build and device capture are required before drawing conclusions. Compare its reported cost with the same window's Game/Render/RHI/GPU measurements.
