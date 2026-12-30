@@ -66,6 +66,7 @@ struct FDGMovie
 	UPROPERTY() TObjectPtr<UMediaTexture> Texture;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
 	UPROPERTY() TObjectPtr<UImage> Image;
+	FString File;
 	float Age = 0; bool bEnded = false; TFunction<void()> OnEnd;
 };
 
