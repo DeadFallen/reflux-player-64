@@ -392,3 +392,8 @@ The source call graph confirms that Search/event scripts hide and show Femme ind
 A transition-only diagnostic now records the first observed visibility state and subsequent changes, together with current/shown movie, pending swap and coarse front/back player states. This adds no per-frame logging and changes no playback behavior.
 
 **Next device check:** compare the visibility records with Femme film open/shown events and MediaCodec lifecycle events. First establish whether a hidden actor retains an active decoder, whether the next visible state requires the already-decoded frame, and whether hidden playback overlaps with UI overlay movies. Only then consider a lifecycle optimization, with a visible-transition/black-frame regression check.
+## 18. Reconstruct Femme decoder overlap from slot transitions
+
+Per-slot `film: slot` state-transition records now complement visibility and open/shown records. Correlate slot state changes with Android MediaCodec lifecycle events to establish whether two decoders overlap during a handoff, how long the old slot remains active, and whether hidden playback persists.
+
+Do not infer physical codec count from UMediaPlayer state alone. Validate against MediaCodec configure/start/stop/release and SurfaceTexture/BufferQueue records. If repeated long-lived overlap is confirmed, evaluate a narrowly scoped lifecycle change with visible-frame continuity and next-animation latency checks.
