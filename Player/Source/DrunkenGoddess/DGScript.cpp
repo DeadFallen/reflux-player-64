@@ -641,17 +641,24 @@ void UDGDirector::Camera(float Dt)
 		V = 0; if (LookFx->Parent && LookFx->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("MosaicOn")), V)) LookFx->SetScalarParameterValue(TEXT("MosaicOn"), bCheer || bStatusView || Off.Size() > 50 ? 0.f : V);
 	}
 	// SrsTintScale: level 3 takes the bar's objects down to a tenth of their colour, so that only the lamp's pool and the candles bring them out (1 + (scale - 1) * fade)
-	if (CelFx.ContainsByPredicate([](const TObjectPtr<UMaterialInstanceDynamic>& M) { return !IsValid(M); })) CelFx.Reset();
-	if (!CelFx.Num()) for (TActorIterator<APostProcessVolume> It(GetWorld()); It; ++It) for (FWeightedBlendable& Wb : It->Settings.WeightedBlendables.Array)
-		if (UMaterialInterface* Src = Cast<UMaterialInterface>(Wb.Object)) if (Src->GetBaseMaterial() && Src->GetBaseMaterial()->GetName() == TEXT("M_DG_Cel")) { UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(Src); if (!D) D = FDGAssets::Dyn(Src, this); Wb.Object = D; CelFx.Add(D); }
+	if (CelFx.ContainsByPredicate([](const TObjectPtr<UMaterialInstanceDynamic>& M) { return !IsValid(M); })) { CelFx.Reset(); bCelParamsCached = false; }
+	if (!CelFx.Num()) { bCelParamsCached = false; for (TActorIterator<APostProcessVolume> It(GetWorld()); It; ++It) for (FWeightedBlendable& Wb : It->Settings.WeightedBlendables.Array)
+		if (UMaterialInterface* Src = Cast<UMaterialInterface>(Wb.Object)) if (Src->GetBaseMaterial() && Src->GetBaseMaterial()->GetName() == TEXT("M_DG_Cel")) { UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(Src); if (!D) D = FDGAssets::Dyn(Src, this); Wb.Object = D; CelFx.Add(D); } }
+	const float CelGain = Lv == 3 ? 1 - .9f * LookFade : 1.f, CelValue = Mod.bCel ? 1.f : 0.f;
+	const bool bBar = FogNow == TEXT("Fog_MainGame"), bEv = FogNow == TEXT("Fog_Event000"), bLow = FogNow == TEXT("Fog_Seach_Lose");
+	const float CelFogH = bBar ? 57.652092f : bLow ? -497.f : 40.f, CelFogHalf = bBar ? 54.933964f : 35.28101f, CelFogDist = bBar ? 830.001465f : 1226.44165f;
+	FLinearColor CelFogCol(2.478261f, 2.176559f, 2.381196f, 1); if (bEv) CelFogCol = FLinearColor(1.858696f, 1.632419f, 1.785897f, 1); if (!Mod.bFog || FogNow.IsEmpty()) CelFogCol.A = 0;
+	const bool bGainChanged = !bCelParamsCached || CelGainApplied != CelGain, bCelChanged = !bCelParamsCached || bCelApplied != Mod.bCel, bFogHChanged = !bCelParamsCached || CelFogHApplied != CelFogH, bFogHalfChanged = !bCelParamsCached || CelFogHalfApplied != CelFogHalf, bFogDistChanged = !bCelParamsCached || CelFogDistApplied != CelFogDist, bFogColChanged = !bCelParamsCached || !CelFogColApplied.Equals(CelFogCol, 0.f);
 	for (UMaterialInstanceDynamic* D : CelFx)
 	{
-		D->SetScalarParameterValue(TEXT("Gain"), Lv == 3 ? 1 - .9f * LookFade : 1.f); D->SetScalarParameterValue(TEXT("Cel"), Mod.bCel ? 1.f : 0.f);
-		// height, height over which it halves, distance: the materials inside the original's four fog levels. The restroom lies 5.5 m below the bar and has its own.
-		const bool bBar = FogNow == TEXT("Fog_MainGame"), bEv = FogNow == TEXT("Fog_Event000"), bLow = FogNow == TEXT("Fog_Seach_Lose");
-		D->SetScalarParameterValue(TEXT("FogH"), bBar ? 57.652092f : bLow ? -497.f : 40.f); D->SetScalarParameterValue(TEXT("FogHalf"), bBar ? 54.933964f : 35.28101f); D->SetScalarParameterValue(TEXT("FogDist"), bBar ? 830.001465f : 1226.44165f);
-		FLinearColor Fo(2.478261f, 2.176559f, 2.381196f, 1); if (bEv) Fo = FLinearColor(1.858696f, 1.632419f, 1.785897f, 1); if (!Mod.bFog || FogNow.IsEmpty()) Fo.A = 0; D->SetVectorParameterValue(TEXT("FogCol"), Fo);
+		if (bGainChanged) D->SetScalarParameterValue(TEXT("Gain"), CelGain);
+		if (bCelChanged) D->SetScalarParameterValue(TEXT("Cel"), CelValue);
+		if (bFogHChanged) D->SetScalarParameterValue(TEXT("FogH"), CelFogH);
+		if (bFogHalfChanged) D->SetScalarParameterValue(TEXT("FogHalf"), CelFogHalf);
+		if (bFogDistChanged) D->SetScalarParameterValue(TEXT("FogDist"), CelFogDist);
+		if (bFogColChanged) D->SetVectorParameterValue(TEXT("FogCol"), CelFogCol);
 	}
+	if (CelFx.Num()) { bCelParamsCached = true; CelGainApplied = CelGain; bCelApplied = Mod.bCel; CelFogHApplied = CelFogH; CelFogHalfApplied = CelFogHalf; CelFogDistApplied = CelFogDist; CelFogColApplied = CelFogCol; }
 }
 
 void UDGDirector::PulseTick(float Dt)
