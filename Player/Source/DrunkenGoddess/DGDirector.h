@@ -87,7 +87,7 @@ private:
 	class USoundBase* Sound(const FString& Name); UPROPERTY() TMap<FString, TObjectPtr<UAudioComponent>> Sounds;
 	UAudioComponent* PlaySE(const FString& Name, float Vol = 1, const FString& As = FString(), bool bLoop = false, float FadeIn = 0);
 	// picture
-	FDGShade Fade, White, Dark, Film0; /* BCS_TrickMovieFadeSubsystem: in .3, out .25, after a card .15 */ float WallT = 0; bool bWallLoop = false; void WallGlow(float Dt); UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> Walls; void Shades(); UDGScreen* Overlay(const FString& Name, int32 Z); void Drop(TObjectPtr<UDGScreen>& S);
+	FDGShade Fade, White, Dark, Film0; /* BCS_TrickMovieFadeSubsystem: in .3, out .25, after a card .15 */ float WallT = 0; bool bWallLoop = false; float WallAppliedK = -1; void WallGlow(float Dt); UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> Walls; void Shades(); UDGScreen* Overlay(const FString& Name, int32 Z); void Drop(TObjectPtr<UDGScreen>& S);
 	UPROPERTY() TArray<TObjectPtr<UDGScreen>> Overlays;
 	/** Pictures over everything that come and go softly. */
 	struct FSoft { TWeakObjectPtr<UDGScreen> S; float From = 0, To = 1, T = 0, L = 0; bool bDrop = false; }; TArray<FSoft> Soft; void SoftShow(UDGScreen* S, float Sec); void SoftHide(TObjectPtr<UDGScreen>& S, float Sec); void SoftTick(float Dt);
