@@ -27,6 +27,7 @@
 #include "MediaTexture.h"
 #include "Misc/Paths.h"
 #include "DGTouch.h"
+#include "DGCrumb.h"
 
 // ---------------------------------------------------------------- button
 void UDGButton::Setup(UDGScreen* S)
@@ -442,9 +443,19 @@ FDGMovie* UDGScreen::Movie(const TCHAR* N, const FString& File, bool bLoop, bool
 	M->bEnded = false; M->Age = 0; M->OnEnd = MoveTemp(OnEnd);
 	M->Player->SetLooping(bLoop);
 	const FString F = FPaths::ConvertRelativePathToFull(FDGAssets::MoviesDir() / File + TEXT(".mp4"));
+	DGCrumb(FString::Printf(TEXT("movie-ui: open %s image %s loop %d"), *File, *I->GetName(), bLoop ? 1 : 0));
 	if (!M->Player->OpenFile(F)) UE_LOG(LogTemp, Error, TEXT("DG: cannot open movie %s"), *F);
 	if (UDGUI* U = UI()) U->MovieSound(M->Player, File.StartsWith(TEXT("Logo/"))); // all the other films have a silent track: their sounds are played by the scripts
 	return M;
 }
-void UDGScreen::StopMovies() { for (FDGMovie& M : Movies) if (M.Player) M.Player->Close(); Movies.Reset(); }
+void UDGScreen::StopMovies()
+{
+	for (FDGMovie& M : Movies) if (M.Player)
+	{
+		const TCHAR* State = M.Player->IsPlaying() ? TEXT("playing") : M.Player->IsPaused() ? TEXT("paused") : M.Player->IsPreparing() ? TEXT("preparing") : M.Player->IsReady() ? TEXT("ready") : TEXT("closed");
+		DGCrumb(FString::Printf(TEXT("movie-ui: close image %s age %.2f state %s"), M.Image ? *M.Image->GetName() : TEXT("none"), M.Age, State));
+		M.Player->Close();
+	}
+	Movies.Reset();
+}
 void UDGScreen::NativeDestruct() { Super::NativeDestruct(); }
