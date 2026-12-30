@@ -324,9 +324,9 @@ FDGCo UDGDirector::OpenGlass(int32 I, FString Fx, FString Se, float Hold)
 /** CurveFloat_WaitSelectedGlass_EmissivePlane: the bottle wall's light cuts out and comes back as you go for a glass. */
 void UDGDirector::WallGlow(float Dt)
 {
-	if (Walls.Num() && !IsValid(Walls[0])) Walls.Reset(); if (!Walls.Num() && Now > WallAt) if (WallAt = Now + 2; true) for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It) if (UStaticMeshComponent* C = It->GetStaticMeshComponent()) for (int32 I = 0; I < C->GetNumMaterials(); ++I) if (UMaterialInterface* M = C->GetMaterial(I)) if (M->GetName().StartsWith(TEXT("bottlelight_Inst"))) Walls.Add(FDGAssets::Fill(C->CreateDynamicMaterialInstance(I, M)));
+	if (Walls.Num() && !IsValid(Walls[0])) { Walls.Reset(); WallAppliedK = -1; } if (!Walls.Num() && Now > WallAt) if (WallAt = Now + 2; true) for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It) if (UStaticMeshComponent* C = It->GetStaticMeshComponent()) for (int32 I = 0; I < C->GetNumMaterials(); ++I) if (UMaterialInterface* M = C->GetMaterial(I)) if (M->GetName().StartsWith(TEXT("bottlelight_Inst"))) Walls.Add(FDGAssets::Fill(C->CreateDynamicMaterialInstance(I, M)));
 	// the curve runs in half a second and starts again, but only while you are choosing what to drink; otherwise the light is steady
-	float K = 1; if (bWallLoop) { WallT = FMath::Fmod(WallT + Dt, .5f); K = FMath::Lerp(.3f, 1.f, WallT < .1f ? 1 - WallT / .1f : (WallT - .1f) / .4f); } for (auto& X : Walls) if (IsValid(X)) X->SetVectorParameterValue(TEXT("Param"), FLinearColor(68.330666f, 16.63703f, 43.608406f) * K);
+	float K = 1; if (bWallLoop) { WallT = FMath::Fmod(WallT + Dt, .5f); K = FMath::Lerp(.3f, 1.f, WallT < .1f ? 1 - WallT / .1f : (WallT - .1f) / .4f); } if (!FMath::IsNearlyEqual(WallAppliedK, K)) { for (auto& X : Walls) if (IsValid(X)) X->SetVectorParameterValue(TEXT("Param"), FLinearColor(68.330666f, 16.63703f, 43.608406f) * K); WallAppliedK = K; }
 }
 /** Lower right, for screens of one button: SetPositionInViewport puts the anchors back to the upper left, so they come last. */
 static void AtCorner(UDGScreen* S, float X, float Y) { if (!S) return; S->SetPositionInViewport(FVector2D(X, Y), false); S->SetAlignmentInViewport(FVector2D(1, 1)); S->SetAnchorsInViewport(FAnchors(1, 1)); }
