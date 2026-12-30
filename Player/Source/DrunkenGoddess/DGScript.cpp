@@ -554,6 +554,10 @@ static const FVector RigAt[] = { FVector(0, 40, 170), FVector(0, 40, 170), FVect
 void UDGDirector::View(EView V, float Sec) { if (bSkip) Sec = 0; if (V == Rig && RigL <= 0) return; Rig = V; RigP0 = RigP; RigA0 = RigA; RigT = 0; RigL = Sec; if (Sec <= 0) { RigP = RigAt[(int32)V]; RigA = RigPitch[(int32)V]; } }
 void UDGDirector::Camera(float Dt)
 {
+	// Aggregate camera/post-process CPU cost without per-frame logging.
+	static double CameraProfileAt = FPlatformTime::Seconds(), CameraMs = 0, CameraPeakMs = 0;
+	static uint64 CameraCalls = 0;
+	const double CameraAt = FPlatformTime::Seconds();
 	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController(); if (!PC) return;
 	if (!IsValid(Cam)) { Cam = GetWorld()->SpawnActor<ACameraActor>(RigP, FRotator(0, -90, 0)); Cam->GetCameraComponent()->SetFieldOfView(70); Cam->GetCameraComponent()->bConstrainAspectRatio = false; }
 	if (OL > 0) { OT += Dt; const float K = FMath::Clamp(OT / OL, 0.f, 1.f), E = K * K * (3 - 2 * K); Off = FMath::Lerp(Off0, Off1, E); Rot = FMath::Lerp(Rot0, Rot1, E); if (K >= 1) OL = 0; }
@@ -659,6 +663,14 @@ void UDGDirector::Camera(float Dt)
 		if (bFogColChanged) D->SetVectorParameterValue(TEXT("FogCol"), CelFogCol);
 	}
 	if (CelFx.Num()) { bCelParamsCached = true; CelGainApplied = CelGain; bCelApplied = Mod.bCel; CelFogHApplied = CelFogH; CelFogHalfApplied = CelFogHalf; CelFogDistApplied = CelFogDist; CelFogColApplied = CelFogCol; }
+	const double CameraCostMs = (FPlatformTime::Seconds() - CameraAt) * 1000.;
+	CameraMs += CameraCostMs; CameraPeakMs = FMath::Max(CameraPeakMs, CameraCostMs); ++CameraCalls;
+	const double CameraNow = FPlatformTime::Seconds();
+	if (CameraNow - CameraProfileAt >= 10.)
+	{
+		DGCrumb(FString::Printf(TEXT("camera-tick: avg %.2f us/call peak %.2f ms calls %llu; window %.1f s"), CameraCalls ? CameraMs * 1000. / CameraCalls : 0., CameraPeakMs, (unsigned long long)CameraCalls, CameraNow - CameraProfileAt));
+		CameraProfileAt = CameraNow; CameraMs = CameraPeakMs = 0; CameraCalls = 0;
+	}
 }
 
 void UDGDirector::PulseTick(float Dt)
