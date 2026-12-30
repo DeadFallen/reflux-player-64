@@ -680,3 +680,18 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 **Ограничения:** это телеметрия состояния плееров, а не прямое число аппаратных декодеров и не измерение времени MediaCodec/GLES texture upload. Для вывода о причине FPS нужны синхронные логи `media-tick`, `speed`, MediaCodec и BufferQueue в одном прогоне.
 
 **Проверки:** diff и контрольная повторная загрузка файла; компиляция UE/Android и device A/B не выполнялись в этой сессии. Runtime-эффект и накладные расходы ещё не измерены.
+
+
+## E-041. Firefly CPU/instance workload telemetry (no visual changes)
+
+**Файл:** `Player/Source/DrunkenGoddess/DGFirefly.cpp`.
+
+**Наблюдение:** эффект симулирует Flies и Trail на CPU, вычисляет Curl field, а затем обновляет transforms и custom instance data через InstancedStaticMesh. Эффект событийный, поэтому его вклад в обычный игровой кадр не установлен.
+
+**Изменение:** добавлено измерение CPU wall time участка симуляции и обновления инстансов. Раз в ~10 секунд выводится `firefly-tick`: средняя и пиковая длительность в микросекундах, среднее число Flies/Trail/выделенных инстансов, доля samples с генерацией новых частиц и число samples. Учитываются успешные проходы, дошедшие до BatchUpdateInstancesTransforms.
+
+**Инварианты:** формулы частиц, частота появления, lifetime, Curl, случайность, размер/яркость/альфа, материал, сортировка, тени и BatchUpdateInstancesTransforms не меняются. Никакие частицы не удаляются и не прореживаются.
+
+**Ограничения:** это CPU wall time Game Thread участка Tick, не GPU cost и не время рендера прозрачных инстансов. Early return до BatchUpdate не попадает в агрегат. Показатель Instance count включает зарезервированные невидимые инстансы, которые компонент сохраняет на high-water mark.
+
+**Проверки:** diff и повторное чтение файла; компиляция UE/Android и device A/B не выполнялись. Runtime-стоимость и корреляция с frame-time ожидают тестового прогона.
