@@ -244,17 +244,17 @@
 - `PhoneShadows(GetWorld(), Get(EDGSet::Quality))` вызывается там же;
 - `UDGDirector::Tick()` вызывает `PhoneResTick(Dt)`.
 
-### E-012. Адаптивное разрешение может не активироваться на первом запуске
+### E-012. First-run PhoneRes activation зависит от viewport lifecycle
 
-В `UDGUI::Initialize()` найдено условие:
+В `UDGUI::Initialize()` прямой вызов `ApplySettings` пропускается для новой установки:
 
 ```cpp
 if (!bNew && !GIsEditor) ApplySettings(Settings->V, Settings->Language);
 ```
 
-То есть при уже существующем сохранении настроек `ApplySettings` применяется при инициализации, а при создании нового объекта настроек (`bNew == true`) этот вызов пропускается. На Android при этом `AndroidEngine.ini` задаёт статический `r.ScreenPercentage=75`. Значения PhoneTune/LowTune инициализируются отдельно, но это само по себе не вызывает `PhoneRes`.
+Однако до этого условия регистрируется Android `FViewport::ViewportResizedEvent` callback. Он откладывает вызов `ApplySettings` на 0,1 с, если высота экрана валидна и отличается от `SizedFor`. В `DGUI.h` поле `SizedFor` инициализируется нулём. Поэтому первое событие resize с валидной высотой может активировать PhoneRes даже на новой установке.
 
-**Подтверждённый вывод:** на первом запуске нет вызова `PhoneRes` из данного пути инициализации. Динамическая регулировка не активируется до последующего вызова `ApplySettings` (например, после изменения/применения настроек), если нет другого внешнего call site. Это нужно проверить на runtime, прежде чем менять стартовую инициализацию: вызов `ApplySettings` затрагивает не только ScreenPercentage, но и scalability, тени, frame cap, resolution/window setup и сохранение настроек.
+**Подтверждённый вывод:** прямой вызов `ApplySettings` в Initialize пропускается, но это не доказывает, что PhoneRes остаётся неактивным до ручного изменения настроек. Наличие и порядок первого viewport resize event нужно проверить на устройстве. Не вызывать весь ApplySettings дополнительно, пока runtime capture не подтвердит проблему: этот метод также меняет scalability, shadows, frame cap и window/resolution setup.
 
 ### E-013. Frame-rate budget и качество измерения
 
@@ -274,6 +274,7 @@ if (!bNew && !GIsEditor) ApplySettings(Settings->V, Settings->Language);
 - `csvprofile start` / `csvprofile stop` — CSV capture, если включён CSV profiler.
 
 На Android production/Shipping build консольные команды могут быть недоступны. В этом случае использовать отдельный диагностический Development build или Android GPU Inspector/Perfetto. Не включать постоянный verbose profiling в release. Собирать одинаковые captures для GLES: стартовая сцена, активная сцена, Femme/video; повторить после прогрева и с контролем температуры. Для каждого capture отдельно записывать режим frame cap и фактический ScreenPercentage.
+
 ## 9. Проверка реальных call sites PhoneRes и PhoneShadows
 
 **Дата:** 2026-12-31  
