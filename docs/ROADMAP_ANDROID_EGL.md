@@ -421,3 +421,8 @@ Do not infer physical codec count from UMediaPlayer state alone. Validate agains
 **Current narrow optimization:** E-030 caches Femme mouth material state/movie/frame and skips repeated dynamic material parameter writes when the movie frame has not advanced. This preserves media-clock-based lip-sync. It is a candidate optimization only; no FPS gain is claimed until device A/B capture confirms it.
 
 **Next investigation priority:** establish whether the severe RHI/GPU stall is dominated by video texture upload/synchronization or non-video match rendering. Correlate Femme/UI movie lifecycle with MediaCodec and BufferQueue events, then profile draw calls, shadow/deferred/HDR/custom-depth passes separately. Do not lower resolution, shadows or HDR blindly.
+
+
+### Follow-up after E-031: measure UI tick cost before changing cadence
+
+Source review found that UDGScreen::NativeTick() calls UDGFitText::Fit() for every registered fitted text widget on each widget tick, and polls GetDuration()/GetTime() for every active non-looping UI movie. These are candidate Game Thread costs, not confirmed causes of the gameplay collapse. The next code change should be a bounded, low-overhead aggregate measurement of active Fit/movie counts and elapsed time, not an arbitrary polling-rate reduction. Preserve media callback timing and layout invalidation semantics. In parallel, continue identifying match-only render passes and scene features that can account for the much larger RHI/GPU frame cost. No render quality or resolution reduction is approved without an A/B measurement and visual correctness check.
