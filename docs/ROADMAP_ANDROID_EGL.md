@@ -476,3 +476,15 @@ The search frost material previously received the same `Amount` scalar every cam
 ### E-039 instrumentation: aggregate camera tick cost
 
 Added a low-frequency `camera-tick` aggregate timing line around `UDGDirector::Camera()`: average microseconds per call, peak call milliseconds, call count and window duration, emitted about every ten seconds. It uses the existing `DGCrumb` logging path and does not change camera or post-process behavior. This measures Game Thread CPU wall time for the full camera function only, not GPU pass cost or RHI/codec waits. Build and device log verification are pending.
+
+
+## E-040. Измерить перекрытие видеоплееров Femme
+
+**Статус:** инструментирование добавлено, runtime-проверка ожидает Android-сборку и захват на устройстве.
+
+- [x] Добавить агрегированную статистику состояний двух MediaPlayer без изменения playback lifecycle.
+- [ ] Снять `media-tick` одновременно с `speed` и системными MediaCodec/BufferQueue логами в одном игровом прогоне.
+- [ ] Сопоставить интервалы decoder overlap/pending с p95/p99 frame-time и RHI/GPU.
+- [ ] Только при подтверждённой корреляции исследовать безопасное сокращение лишней работы декодера/передачи текстуры; не отключать видео и не снижать его качество.
+
+**Ограничение:** `playing/preparing` slots — состояния UE MediaPlayer, а не доказанное число реально работающих аппаратных декодеров. Hidden percentage показывает только состояние актора, не доказывает, что скрытый видеокадр не нужен сценарию.
