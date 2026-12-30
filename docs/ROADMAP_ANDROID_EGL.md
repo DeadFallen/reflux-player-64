@@ -436,3 +436,14 @@ Added a low-frequency aggregate timer to UDGScreen::NativeTick() for the existin
 ### Visual-quality constraint for the 24 FPS milestone
 
 The 24 FPS milestone is not allowed to be achieved by turning the game into a visibly degraded mode. Keep 100% render scale and the current deferred/HDR/CustomDepth/shadow baseline while identifying bottlenecks. Do not blanket-lower shadow quality/resolution, disable HDR, switch shading path, strip material features, reduce video/texture resolution, or thin effects without evidence and same-camera visual A/B review. Prioritize CPU-side redundant work, avoidable synchronization/resource churn, redundant passes and provably invisible work. The Femme double-buffer video handoff and event-driven Firefly effect are fidelity-sensitive; neither may be simplified or paused based only on theoretical cost. A candidate must pass both the performance gate and visual correctness review.
+
+
+### E-034 source review: gameplay tick and render workload
+
+Reviewed the per-frame `UDGDirector::Tick()` path, glass-number sway, `ADGBoard::Tick()`, `ADGFirefly::Tick()` and the existing Android/iOS spotlight shadow policy.
+
+The director tick combines task scheduling, scene fades/overlays, glass sway, camera work and scene-specific updates. The board maintains its animated eye/halo, liquid and bubble effects during a match; the liquid integrator and bubble count are bounded. Firefly simulation and per-instance uploads occur around its event-driven lifetime and its instances do not cast shadows. These are candidates for targeted profiling, not evidence that any one of them explains the sustained gameplay frame cost.
+
+The existing `PhoneShadows()` policy is applied on layer changes, not every frame. It retains more shadow-casting spotlights at higher quality tiers and disables static-mesh actor shadows only at the lowest tier. Do not change this policy as a blanket Mali fix: that would knowingly trade visual quality for performance before measuring the actual shadow-pass contribution.
+
+**Next:** capture scoped match-subsystem timings and render-pass evidence on the target device, then correlate any spikes with Firefly activity and MediaCodec/BufferQueue events. Keep the 100% render scale, deferred/HDR/CustomDepth baseline and current visual effects unchanged. No source runtime change or FPS improvement is claimed by this review.
