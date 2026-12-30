@@ -268,3 +268,13 @@
 - В `PhoneResTick` GPU frame cycles используются при доступности; fallback `Dt * 1000` — это длительность кадра, а не GPU-only timing. В отчётах их следует различать.
 
 Следующий шаг этапа 0: завершить поиск call sites, определить доступные UE profiling commands/capture hooks и получить первый runtime capture. Не добавлять второй механизм dynamic resolution и не менять текущие quality settings до проверки уже существующего пути.
+
+## 10. Уточнение статуса PhoneRes после полного просмотра DGUI
+
+Вызов `UDGDirector::PhoneRes` найден в `UDGUI::ApplySettings()` (DGUI.cpp). Следовательно, механизм не является полностью неиспользуемым: он активируется при применении настроек. Однако `UDGUI::Initialize()` вызывает `ApplySettings` только при `!bNew`, то есть при наличии ранее сохранённых настроек. Для новой установки этот путь пропускается; статический Android `r.ScreenPercentage=75` остаётся исходным значением до другого применения настроек.
+
+**Новая P0 проверка:** на чистой установке и на установке с сохранёнными настройками подтвердить, когда именно активируется PhoneRes и меняется ли ScreenPercentage. Не исправлять условие `bNew` автоматически: ApplySettings также меняет scalability, shadows, frame cap и разрешение окна/экрана, поэтому безопасный стартовый вызов требует отдельной проверки.
+
+Также проверить несоответствие frame-budget mapping: выбор unlimited/VSync (FrameRate=2) сейчас передаёт PhoneRes бюджет 60 FPS. Это потенциально влияет на динамическое разрешение, но менять mapping без runtime измерений нельзя.
+
+Для диагностического Development build использовать доступные UE stat/CSV профилировщики (`stat unit`, `stat gpu`, `stat scenerendering`, `stat slate`, `stat rhi`, `csvprofile start/stop`); если команды недоступны в Android сборке, перейти к Android GPU Inspector/Perfetto. GPU-only timing не смешивать с frame duration fallback.
