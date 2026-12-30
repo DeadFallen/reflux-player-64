@@ -162,6 +162,28 @@ void ADGFemme::Tick(float Dt)
 		}
 	}
 	const bool bHidden = IsHidden();
+	// Count MediaPlayer states over a coarse window: this shows whether both decoder
+	// slots overlap, including while Femme is hidden, without changing playback.
+	static double MediaProfileAt = FPlatformTime::Seconds();
+	static uint64 MediaSamples = 0, MediaPlayingSlots = 0, MediaPreparingSlots = 0, MediaPausedSlots = 0, MediaReadySlots = 0, MediaHiddenTicks = 0, MediaPendingTicks = 0, MediaLoopTicks = 0;
+	++MediaSamples; MediaHiddenTicks += bHidden ? 1 : 0; MediaPendingTicks += bPending ? 1 : 0; MediaLoopTicks += bLooping ? 1 : 0;
+	for (int32 I = 0; I < 2; ++I)
+	{
+		MediaPlayingSlots += LastPlayerState[I] == 1 ? 1 : 0;
+		MediaPausedSlots += LastPlayerState[I] == 2 ? 1 : 0;
+		MediaPreparingSlots += LastPlayerState[I] == 3 ? 1 : 0;
+		MediaReadySlots += LastPlayerState[I] == 4 ? 1 : 0;
+	}
+	const double MediaNow = FPlatformTime::Seconds();
+	if (MediaNow - MediaProfileAt >= 10.)
+	{
+		const double N = FMath::Max<double>(MediaSamples, 1.);
+		DGCrumb(FString::Printf(TEXT("media-tick: avg slots playing %.2f preparing %.2f paused %.2f ready %.2f; hidden %.1f%% pending %.1f%% looping %.1f%%; samples %llu window %.1f s"),
+			MediaPlayingSlots / N, MediaPreparingSlots / N, MediaPausedSlots / N, MediaReadySlots / N,
+			100. * MediaHiddenTicks / N, 100. * MediaPendingTicks / N, 100. * MediaLoopTicks / N,
+			(unsigned long long)MediaSamples, MediaNow - MediaProfileAt));
+		MediaProfileAt = MediaNow; MediaSamples = MediaPlayingSlots = MediaPreparingSlots = MediaPausedSlots = MediaReadySlots = MediaHiddenTicks = MediaPendingTicks = MediaLoopTicks = 0;
+	}
 	if (!bVisibilityLogged || bHidden != bWasHidden)
 	{
 		auto State = [](UMediaPlayer* P) -> const TCHAR*
