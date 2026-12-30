@@ -351,3 +351,30 @@ Runtime APK, device capture и Actions в этом проходе не запу�
 6. Для GLES и Vulkan сделать отдельные captures; не менять ScreenPercentage, shadows, Swappy или другие параметры между baseline captures.
 
 На этом этапе отдельный C++ profiling panel не требуется. Следующее улучшение после получения реальных отчётов — добавить в PerfSay явный статус GPU timing и percentile frame-time только если текущие данные окажутся недостаточными.
+
+
+### E-020. Первый реальный capture: меню быстрое, игровая сцена резко упирается в RHI/GPU; видеопуть — главный кандидат для изоляции
+
+**Источник:** пользовательский `Downloads/RefluxPlayer-report.txt`, Reflux Player 0.2.8, Xiaomi 2409BRN2CY / MT6768, Mali-G52 MC2, Android 16. Capture от 2026-12-31. Это runtime evidence с одного устройства и одного запуска, не универсальный результат для всех Mali.
+
+**Измерения приложения:**
+- В меню с 00:57:43 по 01:01:23 FPS держится примерно 56.4–59.8; Game 3.1–5.6 ms, Render 2.6–4.6 ms, RHI 3.3–4.1 ms, GPU/chip 8.2–11.4 ms, ScreenPercentage 100%.
+- Переход в `scene: match, level 1` отмечен в 01:01:31. На 01:01:33 ещё зафиксировано 44.4 FPS, но затем в 01:01:43 скорость падает до 6.1 FPS и остаётся около 6.1–6.9 FPS до конца capture.
+- В игровой сцене: Game 13.2–21.2 ms, Render 20.6–24.9 ms, RHI 126.2–154.8 ms, GPU/chip 45.9–50.4 ms. ScreenPercentage уже снижен до 80%, но падение сохраняется.
+- Память приложения в сцене около 1.58–1.79 GB; свободная системная память в этих строках около 2.39–2.56 GB. Этот capture не указывает на системное исчерпание RAM как непосредственную причину падения FPS.
+
+**Android logcat в том же capture:**
+- После начала провала видны повторные MediaCodec H.264 decoder instances `c2.mtk.avc.decoder` (IDs 132, 133, 134 и последующий 135), форматы видео 1920x1080 и frame-rate около 24 FPS.
+- MediaCodec сообщает большие задержки между выводом кадров: отдельные интервалы примерно 110–417 ms; в нескольких окнах BufferQueue показывает большое число pending video frames (например 34 enqueued / 8 acquired / 26 pending; позднее 47 / 13 / 34).
+- `ElectraTextureSample` сообщает GLES renderer Mali-G52 MC2 и существующий GL context version 3.2; новые SurfaceTexture/BufferQueue подключения появляются повторно во время низкого FPS.
+- Это согласуется с проблемным video-to-texture / MediaCodec / SurfaceTexture путём и может объяснять часть RHI/GPU ожидания. Но logcat начинается уже после начала падения FPS, поэтому он не доказывает, что видео является единственной причиной. Требуется контролируемый A/B capture с отключённым/неактивным видео и отдельный capture той же сцены с видео.
+
+**Вывод и приоритет:**
+- Базовый EGL/GLES запуск на Mali-G52 подтверждён: меню стабильно работает около 60 FPS. Это не проблема «OpenGL не работает».
+- Первичный bottleneck находится в workload игровой сцены, где резко растут RHI и GPU frame timings. Нельзя списывать всё на CPU: RHI/GPU показатели намного выше menu baseline.
+- P0: изолировать MediaTexture/Electra video playback и повторные SurfaceTexture/decoder lifetimes; проверить, не продолжают ли скрытые/неактивные видеосэмплы декодирование и не создаются ли новые decoder/surface экземпляры чаще необходимого.
+- P0: сопоставить один и тот же match level с video playback enabled/disabled, сохранив одинаковые камеру, качество, ScreenPercentage, renderer и состояние прогрева. Снимать по 20–30 секунд после перехода и отдельно отмечать, идёт ли cutscene/film.
+- P1: после видео A/B отдельно профилировать RHI submission / GPU workload сцены: draw calls, shadow passes, render targets, material passes и sync/wait. Не менять глобально тени, HDR, shading path или ScreenPercentage на основании одного capture.
+- Не включать Adreno-only `Electra.AndroidUseGpuOutputPath` на Mali. Никаких изменений системного драйвера.
+
+**Изменения кода по результатам этого capture:** пока не вносились. Это baseline diagnosis, не основание для рискованного глобального renderer tweak.
