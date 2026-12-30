@@ -323,3 +323,31 @@ Runtime APK, device capture и Actions в этом проходе не запу�
 - The packaging script always passes -nodebuginfo to BuildCookRun but separately extracts libUnreal.so symbols from the existing Binaries/Android tree. The actual usefulness of those symbols for a Development package depends on the matching build artifacts; do not assume the script creates a fully instrumented profiler build.
 
 **Next check:** before editing C++, verify on the actual UE 5.8 Development APK whether the built-in stat commands are reachable through the Android input/console path and whether CSV profiling is compiled in. If not, add a narrowly gated diagnostic path only after selecting the lowest-risk way to expose it. No persistent per-frame logging.
+
+### E-018. В проекте уже есть встроенный Android performance sampler и отчёт
+
+**Файлы:** DGCrumb.cpp, DGMod.cpp, DrunkenGoddess_UPL.xml.
+
+- `FCoreDelegates::OnEndFrame` собирает samples на каждом завершённом кадре: `FApp::GetDeltaTime()`, `GGameThreadTime`, `GRenderThreadTime`, `GRHIThreadTime`, `RHIGetGPUFrameCycles(0)`.
+- Каждые 10 секунд `Watch()` пишет `speed:` и `memory:` в заметки. `PerfSay()` формирует FPS как N / sum(frame delta), slowest frame, долю кадров медленнее 25 FPS, среднее время Game/Render/RHI/GPU и текущие `r.ScreenPercentage` + viewport dimensions.
+- В Android test menu, PageLook → Report → Save a report now, `DGReportNow()` немедленно фиксирует текущий speed/memory sample и создаёт `Downloads/RefluxPlayer-report.txt`. Java report включает app/device/Android info, собственные заметки текущего запуска и Android logcat. Отдельный постоянный лог доступен в `Android/data/com.refluxplayer.app/files/Logs/RefluxPlayer.log` (до 2 x 4 MB, предыдущие пять запусков сохраняются).
+- Значит, для первого baseline не нужно сразу добавлять `stat` UI или новый sampler: в проекте уже есть основной набор thread/frame-time counters и механизм экспорта.
+
+### E-019. Ограничения текущего sampler и корректное чтение
+
+- `PerfSay()` отдаёт средние значения, максимальный frame delta и процент кадров медленнее 40 ms; p50/p95/p99 не рассчитываются.
+- GPU time суммируется напрямую из `RHIGetGPUFrameCycles(0)`. Ноль может означать недоступный GPU timing, но формат отчёта сейчас печатает `chip 0.0` без отдельного статуса. Нельзя трактовать это как реальное отсутствие GPU-нагрузки.
+- `FDGMod::Tick()` отдельно сглаживает `Fps` через `Lerp(..., .05)`. Надпись в test overlay является сглаженной оценкой, не raw FPS и не заменяет `speed:` sample из DGCrumb.
+- Samples добавляются в `OnEndFrame` после engine frame. `Game`, `Render`, `RHI` и `GPU` являются накопленными средними по окну, а не p95 и не строго независимыми величинами. Не складывать эти значения между собой.
+- `DGReportNow()` вызывает `PerfSay()` и сбрасывает накопитель. Для последовательных A/B captures нажимать Save a report now только в конце каждого отдельного тестового окна; иначе окно измерения будет искусственно укорочено.
+
+**Рекомендуемый baseline без изменений кода:**
+
+1. Запустить игру, дождаться прогрева shaders/сцены и стабилизации температуры; записать используемый renderer (Vulkan или OpenGL) и режим Swappy.
+2. В одной и той же сцене и позиции дать игре стабилизироваться не менее 20–30 секунд.
+3. В test menu открыть PageLook → Report → Save a report now. Не открывать меню до завершения измеряемого окна, поскольку само меню меняет нагрузку.
+4. Повторить три раза для одной сцены с одинаковой последовательностью действий. Отдельно собрать idle/menu и активную сцену, не сравнивать их как один workload.
+5. Забрать `Downloads/RefluxPlayer-report.txt`; дополнительно при необходимости взять `Android/data/com.refluxplayer.app/files/Logs/RefluxPlayer.log`. Передавать отчёт целиком, не обрезать строки `speed:`, `memory:`, `engine ready`, `drawing with` и строки Mali/EGL/GLES.
+6. Для GLES и Vulkan сделать отдельные captures; не менять ScreenPercentage, shadows, Swappy или другие параметры между baseline captures.
+
+На этом этапе отдельный C++ profiling panel не требуется. Следующее улучшение после получения реальных отчётов — добавить в PerfSay явный статус GPU timing и percentile frame-time только если текущие данные окажутся недостаточными.
