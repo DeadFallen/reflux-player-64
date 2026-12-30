@@ -587,3 +587,26 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 - ADGFirefly is an instanced effect with CPU-side particle/trail simulation and per-instance custom data/transforms. Its code sets CastShadow(false), so it is not an obvious shadow-map contributor. Its activity is event-driven around Femme disappearance; its cost must be measured in the exact match capture before changing effect density or appearance.
 
 **Validation gate for any proposed visual optimization:** Keep a reference capture and candidate capture at the same camera, scene state, 100% render scale and device thermal state. Compare image composition and material behavior as well as frame-time distribution. A faster but visibly worse image does not pass this milestone.
+
+
+## E-034. Match tick and scene-render workload review (2026-12-31)
+
+**Scope:** Follow-up source inspection of the gameplay tick, match actors, shadow policy and the instanced Firefly effect. This is a source audit, not a measured profile.
+
+**Findings:**
+- `UDGDirector::Tick()` runs the scene task scheduler, Femme voice-level update, fade/shade/wall effects, glass-number sway, active tweens, soft overlays, candle/search updates and camera update. Several paths are conditional or naturally empty outside their owning scene, but the main function itself is active every frame. There is currently no per-scope timing that separates these costs.
+- `NumberSway()` updates up to three glass rings and three number sprites while those actors exist. The setters are part of the intended animation; this is bounded work and not a convincing explanation for a 126–155 ms RHI interval.
+- `ADGBoard::Tick()` continuously updates board motion, eye/halo material parameters, two liquid simulations and bubble instances. Each liquid simulation uses a bounded integration count (normally a small number at normal frame times, capped at 48 after a long hitch); bubbles are capped at 48 per tube. The board is explicitly shown on match entry, so hidden-board short-circuiting would not address the main gameplay window. No visual or cadence change is justified without timing evidence.
+- `ADGFirefly::Tick()` simulates active flies/trails on CPU and uploads instance transforms plus four custom-data floats per live instance. It disables cast shadows. New flies/trails are event-driven and the actor destroys itself after the remaining particles expire. This is a plausible short-lived CPU/upload cost around Femme disappearance, not a proven persistent match bottleneck.
+- `PhoneShadows()` already applies a quality-tier policy when scene light layers change: it keeps a limited number of spotlight shadows at lower tiers, while the highest tier retains all originally shadow-casting visible spotlights. At the lowest tier it also disables shadows on static-mesh actors. This is not a per-frame operation. Changing the policy now would be a visual-quality tradeoff, so it remains untouched.
+- The match render baseline still includes deferred shading, HDR, CustomDepth and the configured shadow path. Source inspection alone cannot identify which render pass dominates on Mali-G52 MC2.
+
+**Decision:** No runtime code was changed. Do not optimize the board, reduce Firefly density, alter spotlight shadow limits, or bypass scene tick work based only on code shape. The current report points to render-side pressure, but the next useful evidence must distinguish shadow/deferred/custom-depth/HDR cost from video texture upload and synchronization.
+
+**Next measurement work:**
+1. Add only narrowly scoped aggregate timing around match-only subsystems if the existing device capture cannot isolate them; avoid per-frame logging.
+2. Correlate Firefly spawn/stop lifetime with frame-time spikes and MediaCodec/BufferQueue records.
+3. Obtain render-thread/GPU pass evidence for the same gameplay camera and quality settings. Keep 100% render scale and compare same-camera captures.
+4. Only change a subsystem when its measured cost is material and a behavior/visual regression check can be defined.
+
+**Validation:** Source inspection only. No Android build, device run, FPS gain or visual change is claimed.
