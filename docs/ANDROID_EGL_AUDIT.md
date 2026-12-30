@@ -550,3 +550,20 @@ Sampling adds a small number of state queries per game tick and no per-frame log
 4. Separately inspect the match render workload because current RHI/GPU values point to a potentially dominant render-side cost.
 
 **Validation:** Source inspection only. No source behavior changed; no build or device benchmark was run.
+
+
+## E-032. Add bounded aggregate timing for UI fitting and movie end polling (2026-12-31)
+
+**Status:** diagnostic instrumentation implemented; build/runtime verification pending.
+
+Following E-031, added a 10-second aggregate timing window inside UDGScreen::NativeTick():
+- Measures total time spent in the existing UDGFitText::Fit() pass and counts only valid fitted widgets.
+- Measures the existing UI movie end-detection loop and counts active non-looping media players that require GetDuration()/GetTime() polling.
+- Reports average microseconds per valid Fit call, average microseconds per active media poll, and peak per-screen counts through one DGCrumb line per window.
+- Does not log per widget or per frame, change polling cadence, alter callback timing, or change text layout behavior.
+
+**Interpretation limits:** The timing includes loop/iteration overhead and is an aggregate across UDGScreen instances. The reported peak counts are per-screen values, not a sum across all screens. A low average does not exclude rare spikes; the next iteration can add a maximum window cost only if the first capture shows it is needed. The measurement itself adds a few platform-clock reads per screen tick and should be considered when interpreting very small values.
+
+**Expected report line:** `ui-tick: fits avg ... us/call peak ...; media-end avg ... us/active-poll peak ...; windows ... s`.
+
+**Next validation:** Build the Android target, run the same match scenario, export a report, and inspect whether these values are large enough to matter relative to Game/Render/RHI/GPU frame times. Do not throttle media polling or cache layout until the measurement demonstrates a material cost. This instrumentation does not target GPU/RHI cost and is not expected to produce an FPS gain by itself.
