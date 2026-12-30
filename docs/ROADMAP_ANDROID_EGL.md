@@ -461,3 +461,8 @@ This is a narrow CPU/render-state submission cleanup with no intended image chan
 The camera tick previously called `SetScalarParameterValue()` for all nine `M_DG_Drunk` parameters on every frame. Added a per-director last-applied-value cache and skip identical writes. The cache is reset when the dynamic material instance is created. The existing interpolation and parameter values are unchanged; active fade/wave changes still propagate.
 
 This is a CPU-side render-state submission cleanup only. It does not reduce the post-process shader/pass cost and is not expected to solve the measured RHI/GPU bottleneck by itself. Validate transitions and debug toggles, especially `DGFxOff=drunk`, before treating it as complete. Build and device A/B are pending.
+
+
+### E-037 implementation: cache unchanged frost amount
+
+The search frost material previously received the same `Amount` scalar every camera tick while the Walker position and resulting frost amount were unchanged. Added a last-applied scalar cache, invalidated on dynamic material creation. The amount calculation and `FrostWas` state update remain per tick, and moving across the frost boundary still applies every changed value. No shader, blendable, visual quality or gameplay behavior change is intended. Validate stationary and moving search states, transitions, and material recreation. Build/device verification is pending.
