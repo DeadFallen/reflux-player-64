@@ -447,3 +447,10 @@ The director tick combines task scheduling, scene fades/overlays, glass sway, ca
 The existing `PhoneShadows()` policy is applied on layer changes, not every frame. It retains more shadow-casting spotlights at higher quality tiers and disables static-mesh actor shadows only at the lowest tier. Do not change this policy as a blanket Mali fix: that would knowingly trade visual quality for performance before measuring the actual shadow-pass contribution.
 
 **Next:** capture scoped match-subsystem timings and render-pass evidence on the target device, then correlate any spikes with Firefly activity and MediaCodec/BufferQueue events. Keep the 100% render scale, deferred/HDR/CustomDepth baseline and current visual effects unchanged. No source runtime change or FPS improvement is claimed by this review.
+
+
+### E-035 implementation: cache steady-state wall glow parameter
+
+`UDGDirector::WallGlow()` previously submitted the same wall material vector parameter every frame when the selection pulse was inactive, even though its multiplier remained 1. Added a last-applied multiplier cache and skipped identical steady-state writes. The half-second animated pulse still updates at the original cadence, and cache state is invalidated when the wall material list is discarded.
+
+This is a narrow CPU/render-state submission cleanup with no intended image change. It does not address GPU shader cost or the large RHI/GPU values in the supplied report, and no FPS improvement is claimed before device measurement. Verify idle wall, pulse animation, pulse end, repeated selection cycles and material recreation. Build/device verification is pending.
