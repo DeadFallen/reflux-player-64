@@ -385,3 +385,23 @@ Runtime APK, device capture и Actions в этом проходе не запу�
 - `UDGScreen::StopMovies()` вызывает `Close()` у каждого MediaPlayer и очищает массив. `UDGUI::Close()` вызывает `StopMovies()` перед удалением screen из stack.
 - `UDGDirector::FrontFilm()` в `DGMatch.cpp` создаёт skill overlay и открывает фильм через `Skill->Movie(...)`; при завершении overlay снимается через `Drop(Skill)`. Следовательно, штатный путь закрытия movie существует. Наличие нескольких MediaCodec IDs само по себе ещё не доказывает утечку или одновременную работу всех decoder instances.
 - При этом logcat показывает повторные SurfaceTexture/BufferQueue и ElectraTextureSample setup в течение одного низко-FPS окна. Следующий source audit должен установить, сколько MediaPlayer/MediaTexture реально активны одновременно, что именно вызывает повторный OpenFile и закрываются ли предыдущие decoder instances до создания следующих.
+
+
+### E-021. Android render scale pinned to 100% for a valid performance baseline
+
+**Дата:** 2026-12-31. **Цель:** Redmi 14C / Mali-G52 MC2.
+
+Повторная проверка UDGUI::ApplySettings() и UDGDirector::PhoneResTick() показала, что базовое значение r.ScreenPercentage не было фактическим пределом:
+- AndroidEngine.ini задавал 75%, но ApplySettings() пересчитывал render scale из пользовательского пункта Resolution и передавал его в SetResolutionScaleValueEx() / PhoneRes().
+- PhoneResTick() затем динамически снижал значение вплоть до 80% от выбранного максимума, когда GPU/frame-time превышал бюджет. Поэтому в capture можно было увидеть 100% в меню и 80% после перехода в тяжёлую сцену.
+- Для нового baseline это смешивало изменение разрешения с измерением нагрузки сцены и скрывало фактическую стоимость рендера на native scale.
+
+**Изменения:**
+- Player/Config/Android/AndroidEngine.ini: r.ScreenPercentage=100.
+- Player/Source/DrunkenGoddess/DGUI.cpp: Android ApplySettings() теперь передаёт Pct=100; исходный выбор scale для остальных платформ сохранён.
+- Player/Source/DrunkenGoddess/DGScript.cpp: Android PhoneResTick() больше не меняет ScreenPercentage; iOS adaptive controller сохранён без изменения.
+- Итого Android render scale фиксирован на 100% и в конфиге, и в runtime settings, и после запуска gameplay tick. Это не отключает VSync/frame cap и не меняет разрешение UI/экрана.
+
+**Ожидаемое следствие:** FPS в тяжёлой сцене может стать ниже, чем при прежнем автоматическом снижении до 80%. Это намеренно для сопоставимого baseline, а не заявление об улучшении FPS. Следующая оптимизация должна уменьшить стоимость видеопути/рендера при сохранении 100%, а не скрывать её снижением разрешения.
+
+**Проверки:** изменения исходников и конфигурации внесены в main; GitHub source-level diff проверяется отдельно. APK, компиляция Unreal и runtime capture на устройстве в этом проходе не запускались. Не считать 100% runtime подтверждённым до следующего отчёта с устройства.
