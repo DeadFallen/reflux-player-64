@@ -446,3 +446,21 @@ Runtime APK, device capture и Actions в этом проходе не запу�
 **Ограничение применимости:** в проблемном match capture Femme явно показывается (Femme()->SetActorHiddenInGame(false) в начале Match), поэтому hidden decoding не объясняет напрямую падение FPS в этой конкретной сцене. Это отдельный оптимизационный кандидат для search/event transitions и фоновых состояний.
 
 **Безопасное следующее действие:** runtime A/B на одной и той же скрытой Femme сцене: оставить actor hidden на 20–30 секунд и сравнить MediaCodec activity/CPU/GPU/BufferQueue с видимым standby movie. Только после проверки добавить корректную pause/resume логику с учётом двухслотового swap, hold-first-frame, looping и восстановления последнего кадра. Сейчас код не менялся.
+### E-024. Video lifecycle telemetry was capped before the relevant match transition
+
+The source contained a diagnostic blind spot:
+- Femme successful swap notes used a process-wide static counter capped at the first 3 events.
+- Femme no-picture timeout notes were capped at the first 8 events.
+- A match can begin after those counters are exhausted, so the exact movie transition associated with a later FPS drop could be missing from the exported report.
+- UI movie playback had no corresponding open/close lifecycle notes, despite using independent UMediaPlayer/UMediaTexture instances.
+
+**Implemented diagnostic-only changes:**
+- DGFemme::Open() logs each requested movie, logical player slot, loop flag and startup wait mode.
+- Every successful Femme swap logs time-to-visible-frame, texture dimensions, previous slot and previous player state immediately before detaching/closing it.
+- Every Femme 4-second no-picture timeout is logged; the old first-eight cap is removed.
+- UDGScreen::Movie() logs UI movie open requests, image widget and loop mode.
+- UDGScreen::StopMovies() logs each UI player close with image widget, elapsed screen age and player state.
+
+These notes are written through the existing DGCrumb() path into the report's run notes and Android log. They are event-based, not per-frame, so the instrumentation does not add a per-frame sampling loop. The logs expose logical slot transitions and state, not Android MediaCodec numeric IDs; correlate them with logcat IDs and BufferQueue events by timestamp.
+
+**No decoder policy was changed:** two-slot Femme double buffering remains intact; hidden actor playback is not paused; UI movie lifecycle and native media options are unchanged. This pass improves evidence only. Compile and device runtime verification are still required.
