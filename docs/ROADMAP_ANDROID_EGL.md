@@ -372,3 +372,9 @@ Diagnostic instrumentation is now added:
 - log UI movie open and close events with image widget, loop mode, screen age and player state.
 
 No media behavior or decoder policy changed. The next report should correlate these timestamped notes with Android MediaCodec configure/start/stop/release and BufferQueue events. Compare the exact match transition, not just the total number of codec IDs. Continue to keep Android render scale fixed at 100%.
+
+## 15. UI media teardown fallback (2026-12-31)
+
+Implemented a defensive cleanup at the UDGScreen lifecycle boundary: `NativeDestruct()` now calls `StopMovies()` before `Super::NativeDestruct()`. The normal `UDGUI::Close()` path already calls `StopMovies()`; the second call is harmless because the movie list has been reset. This covers direct UMG/Slate widget destruction paths that do not pass through the normal UI close helper.
+
+This change is intentionally narrow. It does not change decoder overlap, movie open/reopen behavior, Femme double buffering, visibility policy, or rendering quality. It is not claimed as the root-cause fix for the match FPS collapse. Verify on device that UI movie open/close diagnostics pair correctly with MediaCodec release events. Source inspection only so far; no Unreal/APK build or runtime verification has been performed.
