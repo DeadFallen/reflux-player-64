@@ -431,3 +431,8 @@ Source review found that UDGScreen::NativeTick() calls UDGFitText::Fit() for eve
 ### E-032 implementation: bounded UI tick timing
 
 Added a low-frequency aggregate timer to UDGScreen::NativeTick() for the existing text-fit pass and non-looping UI movie end polling. It emits one ui-tick summary per approximately 10-second window, including average microseconds per valid Fit call, average microseconds per active media poll, and peak per-screen counts. No cadence, media callback, layout, or rendering behavior was changed. The instrumentation is intended to decide whether UI work deserves optimization; it is not itself an FPS optimization. Build and device capture are required before drawing conclusions. Compare its reported cost with the same window's Game/Render/RHI/GPU measurements.
+
+
+### Visual-quality constraint for the 24 FPS milestone
+
+The 24 FPS milestone is not allowed to be achieved by turning the game into a visibly degraded mode. Keep 100% render scale and the current deferred/HDR/CustomDepth/shadow baseline while identifying bottlenecks. Do not blanket-lower shadow quality/resolution, disable HDR, switch shading path, strip material features, reduce video/texture resolution, or thin effects without evidence and same-camera visual A/B review. Prioritize CPU-side redundant work, avoidable synchronization/resource churn, redundant passes and provably invisible work. The Femme double-buffer video handoff and event-driven Firefly effect are fidelity-sensitive; neither may be simplified or paused based only on theoretical cost. A candidate must pass both the performance gate and visual correctness review.
