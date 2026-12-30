@@ -405,3 +405,19 @@ Do not infer physical codec count from UMediaPlayer state alone. Validate agains
 `ADGFemme::Pose()` now compares the desired actor location and plane scale with their current values before calling the corresponding setters. This avoids submitting unchanged transforms during stationary pose periods while preserving the existing animation and camera-relative pose calculations.
 
 **Checks required:** Android build; verify stationary standby, animated slide, near-camera pose, movie handoff and transitions between pose states. Compare Game/Render/RHI timings in repeatable match captures. Do not claim a measurable FPS gain until the device A/B confirms it. This change does not address the separate high GPU/RHI workload or MediaCodec backlog.
+
+
+## 20. First performance milestone: stable 24 FPS in gameplay
+
+**Target:** Reach and sustain at least 24 FPS in the gameplay field on the target Mali-G52 MC2 device, without reducing the 100% render scale or sacrificing stability/visual correctness. The supplied report's gameplay window was approximately 6.1–6.9 FPS, so the first milestone is a substantial reduction in frame cost, not a cosmetic overlay change.
+
+**Measurement gate:**
+- Use the same match level, camera, gameplay state, renderer and quality settings.
+- Warm the scene for 20–30 seconds, then capture three separate 30-second windows.
+- Require average FPS >= 24 and p95 frame time <= 41.67 ms in each repeat; also record p99/max frame time, Game/Render/RHI/GPU times, MediaCodec lifecycle and BufferQueue backlog.
+- Keep render scale pinned at 100%; record thermal state and device refresh rate.
+- Do not interpret RHI time as pure GPU execution time or treat unavailable GPU timing as zero.
+
+**Current narrow optimization:** E-030 caches Femme mouth material state/movie/frame and skips repeated dynamic material parameter writes when the movie frame has not advanced. This preserves media-clock-based lip-sync. It is a candidate optimization only; no FPS gain is claimed until device A/B capture confirms it.
+
+**Next investigation priority:** establish whether the severe RHI/GPU stall is dominated by video texture upload/synchronization or non-video match rendering. Correlate Femme/UI movie lifecycle with MediaCodec and BufferQueue events, then profile draw calls, shadow/deferred/HDR/custom-depth passes separately. Do not lower resolution, shadows or HDR blindly.
