@@ -466,3 +466,8 @@ This is a CPU-side render-state submission cleanup only. It does not reduce the 
 ### E-037 implementation: cache unchanged frost amount
 
 The search frost material previously received the same `Amount` scalar every camera tick while the Walker position and resulting frost amount were unchanged. Added a last-applied scalar cache, invalidated on dynamic material creation. The amount calculation and `FrostWas` state update remain per tick, and moving across the frost boundary still applies every changed value. No shader, blendable, visual quality or gameplay behavior change is intended. Validate stationary and moving search states, transitions, and material recreation. Build/device verification is pending.
+
+
+### E-038 implementation: cache stable Cel/fog material parameters
+
+`UDGDirector::Camera()` previously rewrote six `M_DG_Cel` parameters on every tick for every tracked material. Added last-applied caching for Gain, Cel, FogH, FogHalf, FogDist and FogCol. The cache is invalidated when a tracked instance becomes invalid or the list is rebuilt; newly discovered instances therefore receive a complete parameter set. The two-second Gain fade and all fog/cel formulas remain unchanged. No shader, render-pass or visual-quality change is intended. Validate level fades, cel/fog toggles, all fog variants and material recreation. Build/device verification is pending.
