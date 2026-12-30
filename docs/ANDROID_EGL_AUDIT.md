@@ -155,3 +155,30 @@
 | PERF-03 | GPUScene upload every frame | Подтверждено конфигом и комментарием об исправлении | Проверить стоимость только при наличии профиля |
 | PERF-04 | Video CPU copy может занимать большую часть frame budget | Исторический замер, Adreno 619 | Сравнить видео/не-видео сценарии |
 | PERF-05 | Основной текущий bottleneck | Не установлен | Снять CPU/GPU timings |
+
+
+## 7. Целевой GPU уточнён: ARM Mali-G52 MC2
+
+**Дата:** 2026-12-30  
+**Статус:** target confirmed by user; runtime measurements pending.
+
+Пользователь уточнил, что целевой графический процессор — **ARM Mali-G52 MC2**. Оптимизации должны быть ориентированы на Mali GLES/EGL, а не на Adreno. При этом не следует считать все устройства с Mali-G52 одинаковыми: важны SoC, частоты/thermal state, Android vendor driver, GLES version/extensions, разрешение дисплея и конкретная версия прошивки.
+
+### Mali-specific guardrails
+
+- Не включать `Electra.AndroidUseGpuOutputPath=1`: в `DefaultDeviceProfiles.ini` этот экспериментальный путь ограничен Adreno, а комментарии в исходнике отмечают проблемы на Mali/PowerVR.
+- Не переносить Qualcomm/Adreno-специфичные настройки, workarounds или выводы benchmark на Mali.
+- Не предполагать, что deferred shading, framebuffer fetch, texture formats или конкретные GLES extensions одинаково реализованы на разных Mali драйверах.
+- Не отключать `r.GPUScene.UploadEveryFrame=1` до проверки визуального дефекта, который он исправляет, и измерения стоимости на Mali.
+- Не снижать ScreenPercentage/тени ещё сильнее до получения baseline. В AndroidEngine.ini уже установлены 75% и shadow quality 3 / 1024 px.
+
+### План измерений для Mali
+
+1. Записать точные renderer/vendor/version strings из GLES, EGL version, extensions и Android build/driver identifiers.
+2. Зафиксировать native display resolution, фактический render resolution и текущие runtime CVars.
+3. Снять одинаковые captures в трёх режимах: статичная игровая сцена, активная сцена с персонажами/освещением, Femme/video. По возможности повторить после прогрева и при контролируемой температуре.
+4. Разделить CPU frame time (Game/Render/RHI) и GPU frame time; если GPU timestamp queries недоступны/ненадёжны, использовать Android GPU Inspector/Perfetto или vendor-supported profiling, не подменяя GPU time общим frame time.
+5. Проверить bandwidth/overdraw и стоимость render targets, теней, deferred lighting, post-process и MediaTexture.
+6. Менять только один параметр за раз; записывать FPS и frame-time p50/p95/p99, память, температуру/thermal throttling и визуальные регрессии.
+
+**Неизвестно на текущем этапе:** фактическая версия Mali driver на тестовом устройстве, наличие и корректность GPU timestamp support, а также какой из проходов ограничивает FPS. Поэтому никаких Mali-specific runtime оптимизаций пока не объявляется проверенными.
