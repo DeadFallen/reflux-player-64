@@ -665,3 +665,18 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 **Scope and limits:** This is Game Thread wall-clock time for the complete Camera function, not GPU time and not a per-pass renderer profile. It includes dynamic material parameter handling and the existing post-process bookkeeping. It cannot by itself separate GPU execution, RHI waits or MediaCodec synchronization. A small timing overhead is added by the aggregate clock reads.
 
 **Validation:** Source diff reviewed. Android compile and device log verification remain pending. On-device captures should compare camera average/peak against whole-frame Game time in the same gameplay window.
+
+
+## E-040. Femme MediaPlayer overlap telemetry (no playback changes)
+
+**Файл:** `Player/Source/DrunkenGoddess/DGFemme.cpp`.
+
+**Наблюдение:** Femme использует два MediaPlayer/MediaTexture для бесшовной смены роликов. В переходе старый front и новый back могут кратковременно пересекаться по состояниям декодера. Скрытие актора само по себе не останавливает воспроизведение. Ранее в логах устройства наблюдались несколько MediaCodec decoder instances и большой BufferQueue backlog, но связь с игровым падением FPS не была доказана.
+
+**Изменение:** добавлена агрегированная строка `media-tick` с интервалом около 10 секунд. Она сообщает среднее количество слотов в состояниях playing/preparing/paused/ready, процент тиков с Femme hidden, pending-переходом и loop-воспроизведением, а также число samples и длительность окна. Состояния берутся из уже существующего опроса MediaPlayer.
+
+**Инварианты:** не меняются OpenFile/Close/Play/Pause/Seek, смена front/back, длительность/частота воспроизведения, видимость, текстуры, разрешение видео и качество изображения. Нет дополнительных MediaPlayer запросов на каждом кадре, только подсчёт уже полученных состояний и один таймер окна.
+
+**Ограничения:** это телеметрия состояния плееров, а не прямое число аппаратных декодеров и не измерение времени MediaCodec/GLES texture upload. Для вывода о причине FPS нужны синхронные логи `media-tick`, `speed`, MediaCodec и BufferQueue в одном прогоне.
+
+**Проверки:** diff и контрольная повторная загрузка файла; компиляция UE/Android и device A/B не выполнялись в этой сессии. Runtime-эффект и накладные расходы ещё не измерены.
