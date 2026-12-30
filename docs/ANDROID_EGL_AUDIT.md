@@ -378,3 +378,10 @@ Runtime APK, device capture и Actions в этом проходе не запу�
 - Не включать Adreno-only `Electra.AndroidUseGpuOutputPath` на Mali. Никаких изменений системного драйвера.
 
 **Изменения кода по результатам этого capture:** пока не вносились. Это baseline diagnosis, не основание для рискованного глобального renderer tweak.
+
+
+**Дополнительная проверка исходников после capture:**
+- `UDGScreen::Movie()` в `Player/Source/DrunkenGoddess/DGScreen.cpp` создаёт `UMediaPlayer` + `UMediaTexture` для конкретного UImage, привязывает texture к UI material и вызывает `OpenFile()`. При повторном использовании того же Image объект плеера переиспользуется, но файл открывается заново.
+- `UDGScreen::StopMovies()` вызывает `Close()` у каждого MediaPlayer и очищает массив. `UDGUI::Close()` вызывает `StopMovies()` перед удалением screen из stack.
+- `UDGDirector::FrontFilm()` в `DGMatch.cpp` создаёт skill overlay и открывает фильм через `Skill->Movie(...)`; при завершении overlay снимается через `Drop(Skill)`. Следовательно, штатный путь закрытия movie существует. Наличие нескольких MediaCodec IDs само по себе ещё не доказывает утечку или одновременную работу всех decoder instances.
+- При этом logcat показывает повторные SurfaceTexture/BufferQueue и ElectraTextureSample setup в течение одного низко-FPS окна. Следующий source audit должен установить, сколько MediaPlayer/MediaTexture реально активны одновременно, что именно вызывает повторный OpenFile и закрываются ли предыдущие decoder instances до создания следующих.
