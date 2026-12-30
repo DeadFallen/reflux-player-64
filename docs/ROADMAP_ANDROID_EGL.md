@@ -471,3 +471,8 @@ The search frost material previously received the same `Amount` scalar every cam
 ### E-038 implementation: cache stable Cel/fog material parameters
 
 `UDGDirector::Camera()` previously rewrote six `M_DG_Cel` parameters on every tick for every tracked material. Added last-applied caching for Gain, Cel, FogH, FogHalf, FogDist and FogCol. The cache is invalidated when a tracked instance becomes invalid or the list is rebuilt; newly discovered instances therefore receive a complete parameter set. The two-second Gain fade and all fog/cel formulas remain unchanged. No shader, render-pass or visual-quality change is intended. Validate level fades, cel/fog toggles, all fog variants and material recreation. Build/device verification is pending.
+
+
+### E-039 instrumentation: aggregate camera tick cost
+
+Added a low-frequency `camera-tick` aggregate timing line around `UDGDirector::Camera()`: average microseconds per call, peak call milliseconds, call count and window duration, emitted about every ten seconds. It uses the existing `DGCrumb` logging path and does not change camera or post-process behavior. This measures Game Thread CPU wall time for the full camera function only, not GPU pass cost or RHI/codec waits. Build and device log verification are pending.
