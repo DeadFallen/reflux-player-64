@@ -597,7 +597,7 @@ void UDGDirector::Camera(float Dt)
 	// the bar changes its colours with the level
 	const int32 Lv = Mod.LookLevel ? Mod.LookLevel : PresLevel ? PresLevel : FMath::Clamp(fam_table_level(), 1, 4); const bool bS = Mode == EMode::Search; const bool bPulse = PulseT >= 0 && Pulsing(); static float FrostWas = 0; const bool bDrunkOn = !Mod.bDrunk ? false : DrunkVig > .002f || DrunkWave > .002f || bDrunk || (!bS && !bOpening) || (bS && !G.search_win), bFrostOn = bS && FrostWas > 0; // both give back the picture unchanged when off (Dark() returns at DarkEnable 0): a phone saves a full-screen pass for each
 	const int32 Key = Lv + bS * 10 + bPulse * 100 + bDof * 200 + bRadial * 400 + bDrunkOn * 800 + bFrostOn * 1600;
-	if (!DrunkFx) { DrunkFx = FDGAssets::Dyn(FDGAssets::Mat(TEXT("/Game/DG/Materials/M_DG_Drunk.M_DG_Drunk")), this); LookNow = -1; }
+	if (!DrunkFx) { DrunkFx = FDGAssets::Dyn(FDGAssets::Mat(TEXT("/Game/DG/Materials/M_DG_Drunk.M_DG_Drunk")), this); DrunkParamCache.Reset(); LookNow = -1; }
 	if (DrunkFx)
 	{
 		// vignette of the match (DA_PPDark_MainGame) and the five drunk levels MI_PostProcess_Drunk_00..04
@@ -608,7 +608,7 @@ void UDGDirector::Camera(float Dt)
 		// DA_PPDark_MainGame (Noise Add .165) and DA_PPDark_SearchLose (Dark Add .5) put the dark edge on; the drunk level its own wave, brightness and soft corners
 		const bool bDim = !bS && !bOpening, bLost = bS && !G.search_win; DrunkVig = FMath::FInterpTo(DrunkVig, bDim || bLost ? 1.f : 0.f, Dt, 6); DrunkWave = FMath::FInterpTo(DrunkWave, bDrunk ? 1.f : 0.f, Dt, 4);
 		const float Add = bLost ? .5f : FMath::Clamp(FMath::Max(DarkAdd.V, Lv == 3 && Mode == EMode::Match ? .55f * LookFade : 0.f) /* DA_LevelLook_L3: ScreenDarkAdd */, 0.f, 1.f);
-		auto Dk = [this](const TCHAR* N, float V) { DrunkFx->SetScalarParameterValue(N, V); };
+		auto Dk = [this](const TCHAR* N, float V) { const FName Key(N); const float* Last = DrunkParamCache.Find(Key); if (!Last || *Last != V) { DrunkFx->SetScalarParameterValue(Key, V); DrunkParamCache.Add(Key, V); } };
 		Dk(TEXT("DarkEnable"), DrunkVig); Dk(TEXT("DarkAdd"), Add); Dk(TEXT("NoiseAdd"), bLost ? 0.f : Mod.NoiseAdd); Dk(TEXT("MaskOpacity"), .5f * DrunkWave); Dk(TEXT("WaveIntensity"), Mix(Wa) * DrunkWave); Dk(TEXT("BrightScale"), FMath::Lerp(1.f, Mix(Br), DrunkWave)); Dk(TEXT("FullScreenAmount"), Mix(Fu) * DrunkWave);
 		if (!Mod.bDrunk) { Dk(TEXT("DarkEnable"), 0); Dk(TEXT("WaveIntensity"), 0); Dk(TEXT("MaskOpacity"), 0); Dk(TEXT("NoiseAdd"), 0); Dk(TEXT("BrightScale"), 1); Dk(TEXT("FullScreenAmount"), 0); }
 		// another speed must not make the wave jump, so a new level's speed only counts once it is reached
