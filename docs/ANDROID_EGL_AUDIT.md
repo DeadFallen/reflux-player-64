@@ -621,3 +621,14 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 **Scope and limits:** This removes redundant dynamic material parameter submissions in the steady state. It does not reduce draw calls, shader complexity, texture bandwidth, shadow cost or the active animated pulse. Expected gain is limited to CPU/render-state update overhead and must be measured on device; no FPS gain is claimed.
 
 **Regression checks:** Compare bottle wall appearance at idle, during selection pulse, after pulse completion, after repeated bottle-selection cycles, and after returning to a match from transitions. Verify no stale multiplier after wall material recreation. Android compile and device A/B remain pending.
+
+
+## E-036. Cache unchanged drunk post-process scalar parameters (2026-12-31)
+
+**Finding:** `UDGDirector::Camera()` recalculates and submits nine scalar parameters to the `M_DG_Drunk` dynamic post-process material every tick. Several values become steady after the existing fades/interpolation settle, but the code continued to call `SetScalarParameterValue()` for every value on every frame. Source search found the parameter writes in this camera path; no other native writer for this dynamic material was found.
+
+**Change:** Added a native `TMap<FName, float>` cache owned by the director. The local parameter setter now submits a value only when it differs exactly from the last value applied. The cache is reset when the dynamic material instance is created. Existing interpolation, level calculations, parameter names/values, and the explicit `!Mod.bDrunk` overrides are unchanged; overrides pass through the same cache and therefore still apply when the requested value changes.
+
+**Scope and limits:** This targets CPU-side dynamic material parameter submissions after values settle. It does not remove the post-process pass, change shader work, alter blendable activation, or change any visual parameter values. During active fades/waves, changing values are still submitted as before. No FPS gain is claimed.
+
+**Regression checks:** Compare level transitions, intoxication wave ramp, scene entry/exit, search frost/lose states, debug `DGFxOff=drunk`, and changes in `Mod.NoiseAdd`. Confirm that all parameter changes reach the material and that the image matches the uncached path. Android compile and device A/B remain pending.
