@@ -1,4 +1,5 @@
 #include "DGStage.h"
+#include "DGCrumb.h"
 #include "DGAssets.h"
 #include "DGScreen.h"
 #include "Components/WidgetComponent.h"
@@ -97,6 +98,20 @@ void ADGSprite::ScaleTo(float S, float Sec, float From) { if (From >= 0) Size = 
 void ADGSprite::Fade(float To, float S, bool bD) { O0 = Opacity; O1 = To; OT = 0; OL = FMath::Max(S, .001f); bDie = bD; }
 void ADGSprite::Tick(float Dt)
 {
+	// Aggregate actor-tick workload without per-frame logging or changing sprite behavior.
+	static double WindowStart = FPlatformTime::Seconds();
+	static uint64 Ticks = 0, Moving = 0, Scaling = 0, Fading = 0, Animating = 0, Facing = 0, Bobbing = 0, PlaneTicks = 0;
+	++Ticks; Moving += PL > 0; Scaling += SL > 0; Fading += OL > 0; Animating += Frames.Num() > 0;
+	Facing += bFaceCamera; Bobbing += Bob > 0; PlaneTicks += Planes.Num();
+	const double Now = FPlatformTime::Seconds();
+	if (Now - WindowStart >= 10.0)
+	{
+		const double N = FMath::Max<double>(1.0, static_cast<double>(Ticks));
+		DGCrumb(FString::Printf(TEXT("sprite-tick: %.1f actor ticks/s; active move %.1f%% scale %.1f%% fade %.1f%% anim %.1f%% face %.1f%% bob %.1f%%; avg planes %.2f; window %.1f s"),
+			Ticks / (Now - WindowStart), 100.0 * Moving / N, 100.0 * Scaling / N, 100.0 * Fading / N,
+			100.0 * Animating / N, 100.0 * Facing / N, 100.0 * Bobbing / N, PlaneTicks / N, Now - WindowStart));
+		WindowStart = Now; Ticks = Moving = Scaling = Fading = Animating = Facing = Bobbing = PlaneTicks = 0;
+	}
 	Super::Tick(Dt); Clock += Dt;
 	if (PL > 0) { PT += Dt; const float A = FMath::Clamp(PT / PL, 0.f, 1.f); SetActorLocation(FMath::Lerp(P0, P1, A * A * (3 - 2 * A))); if (A >= 1) PL = 0; }
 	else if (Bob > 0) SetActorLocation(P1 + FVector(0, 0, FMath::Sin(Clock * 2) * Bob));
