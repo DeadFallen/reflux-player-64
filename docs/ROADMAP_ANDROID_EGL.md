@@ -7,7 +7,7 @@
 
 ## Цель
 
-Текущий пользовательский приоритет уточнён: приложение работает, но FPS низкий. Поэтому основная ближайшая задача — найти и устранить измеренный bottleneck производительности GLES/EGL. Проверка совместимости остаётся обязательной защитой от регрессий, но не должна вытеснять performance profiling.
+Текущий пользовательский приоритет уточнён: приложение работает, но FPS низкий. Целевой GPU уточнён: ARM Mali-G52 MC2. Основная ближайшая задача — найти и устранить измеренный bottleneck GLES/EGL на Mali. Проверка совместимости остаётся обязательной защитой от регрессий, но не должна вытеснять performance profiling. Adreno-only пути не переносить.
 
 Подготовить стабильную и производительную Android ARM64-сборку Reflux Player для смартфонов. Главный графический путь разработки и проверки — **OpenGL ES 3.1 через EGL**. Vulkan не является целью ближайших этапов и не должен отвлекать ресурсы от EGL.
 
@@ -240,6 +240,10 @@
 - frame-time/memory before/after, если применимо;
 - регрессии и остаточные риски;
 - статус: planned / investigating / implemented / verified / blocked.
+
+## Целевой GPU: Mali-G52 MC2
+
+Все первые performance captures и оптимизации ориентировать на Mali-G52 MC2. Отдельно фиксировать renderer/vendor/version, EGL/GLES extensions, SoC, display/render resolution, thermal state и frame-time p50/p95/p99. Не включать Adreno-only video output path и не переносить Qualcomm workarounds. Mali guardrails и измерительный план приведены в [ANDROID_EGL_AUDIT.md](./ANDROID_EGL_AUDIT.md), раздел 7.
 
 ## Уточнение Android runtime конфигурации
 
