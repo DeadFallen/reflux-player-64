@@ -632,3 +632,14 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 **Scope and limits:** This targets CPU-side dynamic material parameter submissions after values settle. It does not remove the post-process pass, change shader work, alter blendable activation, or change any visual parameter values. During active fades/waves, changing values are still submitted as before. No FPS gain is claimed.
 
 **Regression checks:** Compare level transitions, intoxication wave ramp, scene entry/exit, search frost/lose states, debug `DGFxOff=drunk`, and changes in `Mod.NoiseAdd`. Confirm that all parameter changes reach the material and that the image matches the uncached path. Android compile and device A/B remain pending.
+
+
+## E-037. Skip unchanged frost post-process parameter writes (2026-12-31)
+
+**Finding:** The camera tick computes the search-room frost amount from the Walker eye position and previously submitted the resulting scalar to the `M_DG_Frost` dynamic material every frame, including frames where the player remained at the same position and the amount was unchanged. This is a redundant parameter submission, not evidence that the frost shader/pass itself is expensive.
+
+**Change:** Added a last-applied `FrostAppliedAmount` value to the director. The frost material setter now runs only when the computed amount changes. The cache is invalidated when the dynamic material instance is created, ensuring the first value is always applied. `FrostWas` is still assigned every tick, so blendable activation and existing search-state logic are unchanged.
+
+**Scope and limits:** This only removes identical scalar parameter writes in steady or stationary search states. It does not change the frost amount formula, material blend weight, shader, camera, or image quality. Moving through the frost boundary continues to submit each changed value. No FPS gain is claimed.
+
+**Regression checks:** Verify search entry/exit, stationary positions inside/outside the frost volume, slow movement across each boundary, search win/loss transitions, material recreation and `FrostWas`-driven blendable activation. Android compile and device A/B remain pending.
