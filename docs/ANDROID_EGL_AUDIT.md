@@ -531,3 +531,22 @@ Sampling adds a small number of state queries per game tick and no per-frame log
 **Expected effect:** Reduce repeated dynamic-material updates from game-tick frequency to actual mouth-frame/state changes. This is a CPU/render-command reduction candidate; it does not reduce decoder work, video texture upload cost, scene draw calls or GPU shader cost.
 
 **Validation status:** Source-level change and repository readback only. No Android/Unreal build or device run. Verify lip-sync through movie transitions, silence/open/close thresholds, missing mouth clips and loop boundaries. The first performance milestone remains sustained 24 FPS in the gameplay field at the pinned 100% render scale.
+
+
+## E-031. UI movie polling and text fitting remain per-widget-tick work (2026-12-31)
+
+**Finding:** UDGScreen::NativeTick() performs two independent recurring workloads while a screen is active:
+- Iterates every registered Fits entry and calls UDGFitText::Fit() each widget tick. Fit() measures text through Slate's font-measure service and checks wrapping/size even when the text and available geometry may be unchanged. The final SetFont call is conditional, but the measurement work itself is not cached here.
+- Iterates every FDGMovie and, for each active non-looping player, queries GetDuration() and GetTime() each tick to detect the end of playback. Looping movies skip this end-detection branch.
+
+**Interpretation:** This is a plausible Game Thread/UI overhead source when several fitted labels or non-looping UI movies are active. It is not evidence that these calls explain the match's measured 126–155 ms RHI and 46–50 ms GPU/chip values. The supplied report does not include per-scope CPU timing or the count of active Fits/UI movies during the low-FPS interval.
+
+**Safety decision:** No polling interval or Fit cache was changed in this pass. Throttling media end detection could delay script callbacks or alter transition timing; caching text fitting without tracking text, font, scale and geometry invalidation could leave stale layout. First collect active counts and scoped accumulated time, then optimize only the path shown to matter. Keep media end callbacks and visual layout behavior unchanged until that evidence exists.
+
+**Next checks:**
+1. Record peak/average Fits.Num() and active non-looping UI movie count during a match, without per-frame log spam.
+2. Measure aggregate time spent in Fit and media end polling over fixed windows, using the existing performance reporting path or a narrowly scoped accumulator.
+3. Check whether these widgets are active during the actual gameplay capture, rather than only title/search/transition screens.
+4. Separately inspect the match render workload because current RHI/GPU values point to a potentially dominant render-side cost.
+
+**Validation:** Source inspection only. No source behavior changed; no build or device benchmark was run.
