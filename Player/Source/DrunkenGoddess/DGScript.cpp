@@ -521,9 +521,7 @@ void UDGDirector::PhoneShadows(UWorld* World, int32 Q)
 #endif
 }
 
-/** Phones: the tablet needed 65 ms a picture at 40 % of the pixels and 130 ms at all of them, so the number of pixels is the strongest lever.
-    The room (not the writing) is drawn smaller while the graphics chip is too slow for the chosen pictures a second, down to 80 % of the chosen size (60 % was too coarse on the Redmi), and larger again when there is time.
-    Without the chip's own time (some phones do not give it) the length of a picture decides, more carefully. */
+/** iOS: adaptive resolution adjusts the room render scale from GPU/frame time. Android deliberately keeps native 100% scale for the Mali performance baseline. */
 #if PLATFORM_ANDROID || PLATFORM_IOS
 static float GResMax = -1, GResNow = -1, GResCeil = 1000, GResSlow = 0, GResFast = 0, GResAge = 0, GResBudget = 1000.f / 30;
 static void ResApply() { if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))) V->Set(GResNow, ECVF_SetByCode); }
