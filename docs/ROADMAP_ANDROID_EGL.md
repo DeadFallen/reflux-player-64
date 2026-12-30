@@ -355,3 +355,9 @@ The source audit found that Femme has a dedicated two-slot media pipeline, separ
 This two-player overlap is intentional gap-free switching. It can temporarily require two decoders, and a slow first frame can extend the overlap. Sequential MediaCodec IDs in logcat are not proof that all instances coexist. UI overlay movies created by UDGScreen::Movie() are a separate additional source of decoders.
 
 **Next diagnostics:** correlate DGCrumb film shown-after timing with MediaCodec configure/release and BufferQueue events; identify the current Femme movie at the FPS drop; count overlapping decoders; compare standby-only, standby-to-action transition, and UI overlay movie cases. Do not remove the double-buffer path until evidence shows it causes the stall, because doing so risks black frames or visible gaps.
+
+### Hidden Femme decoder follow-up
+
+Source audit confirms that search/event code can hide the Femme actor without pausing or closing its current UMediaPlayer. ADGFemme::Tick() does not gate media processing on actor visibility. A hidden standby/action movie may therefore continue decoding while its plane is not rendered.
+
+This is not a direct explanation for the supplied match capture because Match explicitly makes Femme visible. Treat it as a separate optimization candidate. Before changing lifecycle, compare 20–30 second hidden-vs-visible standby captures and verify that pause/resume preserves the double-buffer swap, looping and last-frame behavior.
