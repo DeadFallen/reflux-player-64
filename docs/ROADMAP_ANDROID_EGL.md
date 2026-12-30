@@ -328,3 +328,21 @@ The Android logcat captured during the low-FPS period also contains repeated H.2
 Profile the scene's non-video RHI/GPU work: draw-call count, shadow passes, render-target bandwidth, material passes and GPU/CPU synchronization. Do not globally reduce shadows, HDR, shading path or ScreenPercentage until the video A/B result and a separate scene profile show which workload is responsible.
 
 No source-code or runtime configuration changes are authorized by this capture alone. Keep the current GLES path and stability guardrails intact while collecting the A/B evidence.
+
+
+## 12. Android native-resolution baseline (2026-12-31)
+
+The user requested a 100% render-scale baseline. The previous configuration did not guarantee it: AndroidEngine.ini used 75%, ApplySettings() recalculated the scale from the selected resolution, and PhoneResTick() could then lower it to 80% of its ceiling during gameplay. The first device report consequently showed 100% in the menu and 80% after entering the match.
+
+**Implemented in main:**
+- AndroidEngine.ini now sets r.ScreenPercentage=100.
+- Android ApplySettings() now passes 100% to SetResolutionScaleValueEx() and PhoneRes().
+- Android PhoneResTick() no longer applies adaptive downscaling. The iOS adaptive path is unchanged.
+
+This is a measurement-control change, not a performance optimization by itself. Expect potentially lower FPS at 100% than the former adaptive 80% state. The goal is to expose the true scene cost and then optimize the expensive path without trading away image resolution. No APK build or device runtime verification has been performed yet.
+
+**Next steps:**
+1. Verify the source diff and Android compile guards.
+2. Continue tracing the match-level video asset/script call path and decoder teardown/reopen behavior.
+3. Collect a new 100% report and compare it with the previous 80% capture. Keep scene, camera, quality, renderer and thermal state comparable.
+4. Isolate video playback before changing shadow, HDR, deferred shading or GPUScene settings.
