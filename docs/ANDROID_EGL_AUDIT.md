@@ -610,3 +610,14 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 4. Only change a subsystem when its measured cost is material and a behavior/visual regression check can be defined.
 
 **Validation:** Source inspection only. No Android build, device run, FPS gain or visual change is claimed.
+
+
+## E-035. Avoid redundant steady-state wall material writes (2026-12-31)
+
+**Finding:** `UDGDirector::WallGlow()` runs from the director's per-frame tick. Outside the brief bottle-selection pulse (`bWallLoop == false`), its scalar multiplier is always exactly 1, but the code previously submitted the same vector parameter to every valid wall dynamic material instance on every frame. This repeated parameter write had no visual effect after the first identical value.
+
+**Change:** Added `WallAppliedK` state to the director. `WallGlow()` now writes the parameter only when the multiplier differs from the last applied value. It resets the cache when the tracked wall material set is invalidated. During the animated half-second pulse, the multiplier still changes each tick and the existing per-frame animation updates are preserved. When the pulse ends, the final steady value is written once.
+
+**Scope and limits:** This removes redundant dynamic material parameter submissions in the steady state. It does not reduce draw calls, shader complexity, texture bandwidth, shadow cost or the active animated pulse. Expected gain is limited to CPU/render-state update overhead and must be measured on device; no FPS gain is claimed.
+
+**Regression checks:** Compare bottle wall appearance at idle, during selection pulse, after pulse completion, after repeated bottle-selection cycles, and after returning to a match from transitions. Verify no stale multiplier after wall material recreation. Android compile and device A/B remain pending.
