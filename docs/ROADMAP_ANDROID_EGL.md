@@ -257,24 +257,24 @@
 - Массовое обновление зависимостей без анализа совместимости.
 - Запуск дорогих Actions без готового набора изменений и понятной цели.
 
-## 9. Уточнение по уже существующим performance hooks
+## 9. Проверенные performance hooks и следующий runtime шаг
 
 **Дата:** 2026-12-31
 
-Исходниковая проверка выявила уже реализованный мобильный механизм адаптивного ScreenPercentage (`PhoneRes`/`PhoneResTick`) и мобильное управление тенями (`PhoneShadows`). Их наличие не доказывает, что они активны в начальной игровой сцене:
+Исходники подтверждают уже существующие мобильные механизмы PhoneRes / PhoneResTick и PhoneShadows. Их lifecycle уточнён:
 
-- `PhoneResTick` вызывается из `UDGDirector::Tick`, но механизм не работает до установки `GResMax` через `PhoneRes(Pct, Fps)`. В `DGScript.cpp` вызов активации не найден; call sites по всему модулю ещё требуют завершения проверки.
-- `PhoneShadows` вызывается из обработчика состояния actor tags/освещения. Нужно подтвердить, что требуемый quality применяется при старте сцены, а не только после переключения состояния.
-- В `PhoneResTick` GPU frame cycles используются при доступности; fallback `Dt * 1000` — это длительность кадра, а не GPU-only timing. В отчётах их следует различать.
+- PhoneRes вызывается из UDGUI::ApplySettings(); PhoneResTick вызывается из UDGDirector::Tick().
+- UDGDirector::IsTickable() возвращает bRunning, поэтому adaptive resolution обновляется только при активном director/gameplay сценарии, а не в меню и не после Stop().
+- Новая установка пропускает прямой ApplySettings() в Initialize(), но Android ViewportResizedEvent callback может вызвать его после первого resize: SizedFor изначально 0. Runtime activation на чистой установке ещё не доказана.
+- PhoneShadows вызывается из ApplySettings() и из UDGDirector::Layer() при переключении actor tags/освещения; это не per-frame hook.
+- PhoneResTick() использует GPU frame cycles при доступности, иначе Dt * 1000 (frame duration). Эти измерения нельзя смешивать.
+- При FrameRate == 2 включается VSync и снимается frame-rate limit, но adaptive resolution всё равно получает budget 60 FPS. Это проверить на дисплеях 90/120 Hz; не менять без capture.
 
-Следующий шаг этапа 0: завершить поиск call sites, определить доступные UE profiling commands/capture hooks и получить первый runtime capture. Не добавлять второй механизм dynamic resolution и не менять текущие quality settings до проверки уже существующего пути.
+**Ближайшие задачи P0:**
+1. Снять cold-start capture на чистой установке и на сохранённых настройках; проверить момент применения ApplySettings() после viewport resize.
+2. Зафиксировать r.ScreenPercentage, display refresh rate, VSync/frame cap, EGL/GLES renderer и frame-time p50/p95/p99.
+3. Сравнить сцену с активным UDGDirector и меню; отдельно сравнить GPU timing и frame-duration fallback.
+4. Получить stat unit, stat gpu, stat scenerendering, stat slate, stat rhi и CSV capture, если команды доступны в Android Development build. При отсутствии надёжного GPU timing использовать Perfetto/Android GPU Inspector.
+5. Не менять ApplySettings() lifecycle, frame budget mapping, ScreenPercentage, shadows или r.GPUScene.UploadEveryFrame до получения baseline.
 
-## 10. Уточнение статуса PhoneRes после полного просмотра DGUI
-
-Вызов `UDGDirector::PhoneRes` найден в `UDGUI::ApplySettings()` (DGUI.cpp). Следовательно, механизм не является полностью неиспользуемым: он активируется при применении настроек. Однако `UDGUI::Initialize()` вызывает `ApplySettings` только при `!bNew`, то есть при наличии ранее сохранённых настроек. Для новой установки этот путь пропускается; статический Android `r.ScreenPercentage=75` остаётся исходным значением до другого применения настроек.
-
-**Новая P0 проверка:** на чистой установке и на установке с сохранёнными настройками подтвердить, когда именно активируется PhoneRes и меняется ли ScreenPercentage. Не исправлять условие `bNew` автоматически: ApplySettings также меняет scalability, shadows, frame cap и разрешение окна/экрана, поэтому безопасный стартовый вызов требует отдельной проверки.
-
-Также проверить несоответствие frame-budget mapping: выбор unlimited/VSync (FrameRate=2) сейчас передаёт PhoneRes бюджет 60 FPS. Это потенциально влияет на динамическое разрешение, но менять mapping без runtime измерений нельзя.
-
-Для диагностического Development build использовать доступные UE stat/CSV профилировщики (`stat unit`, `stat gpu`, `stat scenerendering`, `stat slate`, `stat rhi`, `csvprofile start/stop`); если команды недоступны в Android сборке, перейти к Android GPU Inspector/Perfetto. GPU-only timing не смешивать с frame duration fallback.
+Подробные подтверждённые call sites и ограничения описаны в [ANDROID_EGL_AUDIT.md](./ANDROID_EGL_AUDIT.md), записи E-014–E-016. В этом проходе исходники не менялись; APK и Actions не запускались.
