@@ -414,13 +414,31 @@ void UDGScreen::NativeTick(const FGeometry& G, float Dt)
 		Pose(P.Name, FMath::Clamp(P.bRev ? P.Len - P.T : P.T, 0.f, P.Len));
 		if (bOver) { if (P.Done) Dones.Add(MoveTemp(P.Done)); Playing.RemoveAt(I--); }
 	}
+	// Aggregate the existing UI work in 10-second windows. This is deliberately event-light:
+	// no per-widget logging and no change to layout or media callback cadence.
+	static double ProfileAt = FPlatformTime::Seconds(), FitMs = 0, MediaMs = 0;
+	static uint64 FitCalls = 0, MediaPolls = 0;
+	static int32 PeakFits = 0, PeakMovies = 0;
+	const double FitAt = FPlatformTime::Seconds();
 	for (auto& F : Fits) if (F.IsValid()) F->Fit();
+	FitMs += (FPlatformTime::Seconds() - FitAt) * 1000.; FitCalls += Fits.Num(); PeakFits = FMath::Max(PeakFits, Fits.Num());
+	const double MediaAt = FPlatformTime::Seconds();
+	int32 ActiveMedia = 0;
 	for (FDGMovie& M : Movies)
 		if (const float Len = M.Player && !M.bEnded && !M.Player->IsLooping() ? float(M.Player->GetDuration().GetTotalSeconds()) : 0.f; Len > 0)
 		{
+			++ActiveMedia;
 			// The player may jump back to the start at the end, so the clock counts too.
 			const float At = M.Player->GetTime().GetTotalSeconds(); if (M.Player->IsPlaying() || M.Age > 0) M.Age += Dt; M.Age = FMath::Max(M.Age, At); if (M.Age < Len - .06f) continue;
 			 M.bEnded = true; if (M.OnEnd) Dones.Add(M.OnEnd); }
+	MediaMs += (FPlatformTime::Seconds() - MediaAt) * 1000.; MediaPolls += ActiveMedia; PeakMovies = FMath::Max(PeakMovies, ActiveMedia);
+	const double ProfileNow = FPlatformTime::Seconds();
+	if (ProfileNow - ProfileAt >= 10.)
+	{
+		DGCrumb(FString::Printf(TEXT("ui-tick: fits avg %.2f us/call peak %d; media-end avg %.2f us/active-poll peak %d; windows %.1f s"),
+			FitCalls ? FitMs * 1000. / FitCalls : 0., PeakFits, MediaPolls ? MediaMs * 1000. / MediaPolls : 0., PeakMovies, ProfileNow - ProfileAt));
+		ProfileAt = ProfileNow; FitMs = MediaMs = 0; FitCalls = MediaPolls = 0; PeakFits = PeakMovies = 0;
+	}
 	Tick1(Dt);
 	for (auto& D : Dones) D();
 }
