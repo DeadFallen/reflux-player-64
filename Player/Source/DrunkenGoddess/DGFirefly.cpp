@@ -1,4 +1,5 @@
 #include "DGFirefly.h"
+#include "DGCrumb.h"
 #include "DGAssets.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -39,6 +40,7 @@ ADGFirefly::ADGFirefly()
 void ADGFirefly::Tick(float Dt)
 {
 	Super::Tick(Dt); Dt = FMath::Min(Dt, .1f); if (Dt <= 0) return;
+	const double ProfileStart = FPlatformTime::Seconds();
 	if (!Dots->GetStaticMesh()) { Dots->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"))); Dots->SetMaterial(0, FDGAssets::Mat(TEXT("/Game/DG/Materials/M_DG_Firefly.M_DG_Firefly"))); }
 	if (bOn)
 	{
@@ -64,4 +66,19 @@ void ADGFirefly::Tick(float Dt)
 	for (const FDGFly& F : Trail) Put(F, F.Size * TrailSize(F.Age / F.Life), 1, 1);
 	while (Tr.Num() < Dots->GetInstanceCount()) Tr.Emplace(Face, FVector::ZeroVector, FVector(.0001f));
 	Dots->BatchUpdateInstancesTransforms(0, Tr, false, true, true);
+	// Aggregate the effect's actual CPU/update workload without changing its simulation.
+	static double ProfileAt = FPlatformTime::Seconds(), CpuUs = 0, PeakUs = 0;
+	static uint64 Samples = 0, FlyTotal = 0, TrailTotal = 0, InstanceTotal = 0, OnSamples = 0;
+	const double CostUs = (FPlatformTime::Seconds() - ProfileStart) * 1000000.;
+	CpuUs += CostUs; PeakUs = FMath::Max(PeakUs, CostUs); ++Samples;
+	FlyTotal += Flies.Num(); TrailTotal += Trail.Num(); InstanceTotal += Dots->GetInstanceCount(); OnSamples += bOn ? 1 : 0;
+	const double Now = FPlatformTime::Seconds();
+	if (Now - ProfileAt >= 10.)
+	{
+		const double Count = FMath::Max<double>(Samples, 1.);
+		DGCrumb(FString::Printf(TEXT("firefly-tick: avg %.1f us peak %.1f us; flies %.1f trail %.1f instances %.1f; emitting %.1f%%; samples %llu window %.1f s"),
+			CpuUs / Count, PeakUs, FlyTotal / Count, TrailTotal / Count, InstanceTotal / Count,
+			100. * OnSamples / Count, (unsigned long long)Samples, Now - ProfileAt));
+		ProfileAt = Now; CpuUs = PeakUs = 0; Samples = FlyTotal = TrailTotal = InstanceTotal = OnSamples = 0;
+	}
 }
