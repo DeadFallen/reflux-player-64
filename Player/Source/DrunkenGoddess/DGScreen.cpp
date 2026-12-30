@@ -440,7 +440,6 @@ FDGMovie* UDGScreen::Movie(const TCHAR* N, const FString& File, bool bLoop, bool
 		M->Mat = FDGAssets::Dyn(Base, this); M->Mat->SetTextureParameterValue(TEXT("Movie"), M->Texture);
 		FSlateBrush B = I->GetBrush(); B.SetResourceObject(M->Mat); B.TintColor = FLinearColor::White; I->SetBrush(B);
 	}
-	M->bEnded = false; M->Age = 0; M->OnEnd = MoveTemp(OnEnd);
 	M->Player->SetLooping(bLoop);
 	const FString F = FPaths::ConvertRelativePathToFull(FDGAssets::MoviesDir() / File + TEXT(".mp4"));
 	if (!M->File.IsEmpty())
@@ -452,6 +451,7 @@ FDGMovie* UDGScreen::Movie(const TCHAR* N, const FString& File, bool bLoop, bool
 		M->Player->Close();
 	}
 	M->File = File;
+	M->bEnded = false; M->Age = 0; M->OnEnd = MoveTemp(OnEnd);
 	DGCrumb(FString::Printf(TEXT("movie-ui: open %s image %s loop %d"), *File, *I->GetName(), bLoop ? 1 : 0));
 	if (!M->Player->OpenFile(F)) UE_LOG(LogTemp, Error, TEXT("DG: cannot open movie %s"), *F);
 	if (UDGUI* U = UI()) U->MovieSound(M->Player, File.StartsWith(TEXT("Logo/"))); // all the other films have a silent track: their sounds are played by the scripts
