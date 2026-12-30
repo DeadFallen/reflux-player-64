@@ -304,3 +304,27 @@ Source audit found an existing frame sampler and report export. This moves the i
 - Do not add a second sampler until actual reports show what is missing. First possible code change after baseline: make GPU timing availability explicit and add frame-time percentiles with bounded memory/low overhead.
 
 See E-018 and E-019 in [ANDROID_EGL_AUDIT.md](./ANDROID_EGL_AUDIT.md).
+
+## 11. First device capture: isolate video-to-texture before broad renderer changes
+
+The first supplied Android report (Reflux Player 0.2.8, Xiaomi MT6768 / Mali-G52 MC2, Android 16) shows a stable menu baseline near 56–60 FPS, followed by a drop to 6–7 FPS after entering `match, level 1`. In the low-FPS window, average RHI time is about 126–155 ms and GPU timing about 46–50 ms; ScreenPercentage is already 80%. App memory is about 1.6–1.8 GB with roughly 2.4–2.6 GB system memory free in the corresponding samples. This does not look like system-wide RAM exhaustion.
+
+The Android logcat captured during the low-FPS period also contains repeated H.264 MediaCodec decoder instances, 1920x1080 video, 24 FPS timestamps, repeated ElectraTextureSample GLES 3.2 / Mali-G52 context and SurfaceTexture/BufferQueue setup, and video queues with many pending frames. This is a strong correlation with the video-to-texture path, not proof that video alone causes the entire RHI/GPU stall. See E-020 in the audit.
+
+### P0: controlled video isolation
+1. Keep the same match level, camera position, graphics quality, renderer, Swappy setting and ScreenPercentage.
+2. Capture a 20–30 second window with video playback active.
+3. Capture the same workload with the relevant video/cutscene playback prevented or absent, without changing unrelated renderer settings.
+4. Compare FPS, Game/Render/RHI/GPU averages, slowest frame, memory, MediaCodec instance churn and BufferQueue pending counts.
+5. Repeat each case at least twice. Record whether the scene is in a cutscene, idle gameplay or active gameplay.
+
+### P0: source audit targets
+- Trace every runtime path that creates/opens a MediaTexture or Electra decoder in the match level.
+- Check whether hidden or no-longer-visible video samples continue decoding.
+- Check decoder and SurfaceTexture lifetime/reuse, duplicate starts, teardown ordering and pending frame backlog.
+- Verify that video output is composited into the game texture without forcing avoidable GL context switches or synchronous waits on the render/RHI thread.
+
+### P1: only after video isolation
+Profile the scene's non-video RHI/GPU work: draw-call count, shadow passes, render-target bandwidth, material passes and GPU/CPU synchronization. Do not globally reduce shadows, HDR, shading path or ScreenPercentage until the video A/B result and a separate scene profile show which workload is responsible.
+
+No source-code or runtime configuration changes are authorized by this capture alone. Keep the current GLES path and stability guardrails intact while collecting the A/B evidence.
