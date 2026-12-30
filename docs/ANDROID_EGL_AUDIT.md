@@ -643,3 +643,14 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 **Scope and limits:** This only removes identical scalar parameter writes in steady or stationary search states. It does not change the frost amount formula, material blend weight, shader, camera, or image quality. Moving through the frost boundary continues to submit each changed value. No FPS gain is claimed.
 
 **Regression checks:** Verify search entry/exit, stationary positions inside/outside the frost volume, slow movement across each boundary, search win/loss transitions, material recreation and `FrostWas`-driven blendable activation. Android compile and device A/B remain pending.
+
+
+## E-038. Cache unchanged cel/fog post-process parameters (2026-12-31)
+
+**Finding:** The camera tick previously submitted six parameters to every discovered `M_DG_Cel` dynamic material instance every frame: `Gain`, `Cel`, `FogH`, `FogHalf`, `FogDist` and `FogCol`. Most values are constant within a scene; `Gain` changes during the existing two-second level-look fade and then settles. The repeated steady-state submissions are redundant.
+
+**Change:** Added a director-owned last-applied cache for the six values. Each material parameter is submitted only when its computed value changes. The cache is invalidated when a tracked Cel material becomes invalid or the list is rebuilt, so newly discovered material instances receive the full current parameter set. The existing calculations, fade, cel toggle, fog values and material blendables are unchanged.
+
+**Scope and limits:** This reduces CPU-side dynamic material parameter writes after values settle. It does not change cel shading, fog appearance, post-process blend weights, shader complexity or render passes. `Gain` continues updating throughout the original fade. No FPS gain is claimed.
+
+**Regression checks:** Compare level 1–4 entry and fade, `Mod.bCel` toggles, all FogNow variants, `Mod.bFog` toggles, search win/loss transitions, material invalidation/re-discovery and same-camera image output. Android compile and device A/B remain pending.
