@@ -35,7 +35,7 @@ class UDGDirector : public UGameInstanceSubsystem, public FTickableGameObject
 public:
 	/** Phones: only the brightest spotlights shown keep their shadows (DGScript.cpp). */
 	static void PhoneShadows(UWorld* World, int32 Quality);
-	/** Phones: the room's resolution follows the time the graphics chip needs, between 80 % and 100 % of the chosen one (DGScript.cpp). */
+	/** iOS: adaptive render scale follows GPU time; Android keeps a fixed native 100% baseline (DGScript.cpp). */
 	static void PhoneRes(float Percent, int32 Fps); static void PhoneResTick(float RealDt);
 	virtual void Initialize(FSubsystemCollectionBase& C) override; virtual void Deinitialize() override;
 	virtual void Tick(float Dt) override;
