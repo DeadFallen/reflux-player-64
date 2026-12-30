@@ -106,10 +106,23 @@ void ADGFemme::MouthTick()
 	// opens a little at 15 % and wide at 50 % of the line's loudest moment, closes under 10 % and 40 %, and keeps a shape for two frames at least
 	const double T = FPlatformTime::Seconds();
 	if (T - MouthT >= .0833) { const int32 W = Mouth == 2 ? (Loud < .1f ? 0 : Loud >= .4f ? 2 : 1) : Mouth == 1 ? (Loud >= .5f ? 2 : Loud >= .1f ? 1 : 0) : Loud >= .5f ? 2 : Loud >= .15f ? 1 : 0; if (W != Mouth) { Mouth = W; MouthT = T; static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("DGMouth")); if (bLog) UE_LOG(LogTemp, Display, TEXT("DG: mouth %d at loudness %.2f, %s %s"), W, Loud, *Shown.ToString(), Clips.Contains(Shown) ? TEXT("has a mouth") : TEXT("has none")); } }
-	const FDGMouthClip* C = Mouth ? Clips.Find(Shown) : nullptr; if (!Mat) return; if (!C) { Mat->SetScalarParameterValue(TEXT("MouthOn"), 0); return; }
-	const FDGMouthShape& S = C->S[Mouth - 1]; const int32 F = FMath::Clamp(FMath::FloorToInt32(Players[Front]->GetTime().GetTotalSeconds() * C->Rate) % FMath::Max(1, C->N), 0, C->N - 1), V = S.Var.IsValidIndex(F) ? S.Var[F] : 0;
-	UTexture2D* X = S.Tex.IsValidIndex(V) ? S.Tex[V].Get() : nullptr; if (!X) { Mat->SetScalarParameterValue(TEXT("MouthOn"), 0); return; }
-	FLinearColor R = S.Rect; if (S.Off.IsValidIndex(F)) R.G += S.Off[F]; Mat->SetTextureParameterValue(TEXT("MouthTex"), X); Mat->SetVectorParameterValue(TEXT("MouthRect"), R); Mat->SetScalarParameterValue(TEXT("MouthOn"), 1);
+	const FDGMouthClip* C = Mouth ? Clips.Find(Shown) : nullptr; if (!Mat) return;
+	if (!C)
+	{
+		if (bMouthOn || LastMouthState != Mouth || LastMouthMovie != Shown) Mat->SetScalarParameterValue(TEXT("MouthOn"), 0);
+		bMouthOn = false; LastMouthState = Mouth; LastMouthMovie = Shown; LastMouthFrame = INDEX_NONE; return;
+	}
+	const FDGMouthShape& S = C->S[Mouth - 1]; const int32 F = FMath::Clamp(FMath::FloorToInt32(Players[Front]->GetTime().GetTotalSeconds() * C->Rate) % FMath::Max(1, C->N), 0, C->N - 1);
+	if (bMouthOn && LastMouthState == Mouth && LastMouthMovie == Shown && LastMouthFrame == F) return;
+	const int32 V = S.Var.IsValidIndex(F) ? S.Var[F] : 0; UTexture2D* X = S.Tex.IsValidIndex(V) ? S.Tex[V].Get() : nullptr;
+	if (!X)
+	{
+		if (bMouthOn) Mat->SetScalarParameterValue(TEXT("MouthOn"), 0);
+		bMouthOn = false; LastMouthState = Mouth; LastMouthMovie = Shown; LastMouthFrame = F; return;
+	}
+	FLinearColor R = S.Rect; if (S.Off.IsValidIndex(F)) R.G += S.Off[F];
+	Mat->SetTextureParameterValue(TEXT("MouthTex"), X); Mat->SetVectorParameterValue(TEXT("MouthRect"), R); Mat->SetScalarParameterValue(TEXT("MouthOn"), 1);
+	bMouthOn = true; LastMouthState = Mouth; LastMouthMovie = Shown; LastMouthFrame = F;
 }
 void ADGFemme::Pose()
 {
