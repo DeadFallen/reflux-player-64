@@ -420,8 +420,9 @@ void UDGScreen::NativeTick(const FGeometry& G, float Dt)
 	static uint64 FitCalls = 0, MediaPolls = 0;
 	static int32 PeakFits = 0, PeakMovies = 0;
 	const double FitAt = FPlatformTime::Seconds();
-	for (auto& F : Fits) if (F.IsValid()) F->Fit();
-	FitMs += (FPlatformTime::Seconds() - FitAt) * 1000.; FitCalls += Fits.Num(); PeakFits = FMath::Max(PeakFits, Fits.Num());
+	int32 ValidFits = 0;
+	for (auto& F : Fits) if (F.IsValid()) { F->Fit(); ++ValidFits; }
+	FitMs += (FPlatformTime::Seconds() - FitAt) * 1000.; FitCalls += ValidFits; PeakFits = FMath::Max(PeakFits, ValidFits);
 	const double MediaAt = FPlatformTime::Seconds();
 	int32 ActiveMedia = 0;
 	for (FDGMovie& M : Movies)
