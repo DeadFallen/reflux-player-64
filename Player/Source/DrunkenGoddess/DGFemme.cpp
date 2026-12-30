@@ -82,7 +82,7 @@ void ADGFemme::Open(const FString& Rel0, bool bLoop)
 	Players[Back]->Close(); NewTexture(Back); Ready = 0; LetGo = 0; StartIn = 0; bBackEnded = false; Asked = FPlatformTime::Seconds();
 	Wait = bLoop ? 0 : CVarFilm.GetValueOnGameThread(); if (Wait == 1 && NoStill >= 2) Wait = 0; Players[Back]->PlayOnOpen = Wait != 1;
 	if (!Players[Back]->OpenFile(File)) { UE_LOG(LogTemp, Error, TEXT("DG: cannot open movie %s"), *File); static int32 N = 0; if (N++ < 5) DGCrumb(TEXT("film: cannot open ") + Rel); return; }
-	Players[Back]->SetLooping(bLoop); Current = FName(*FPaths::GetBaseFilename(Rel0)); NextMove = bStandby ? StandMove : FDGFemMove();
+	Players[Back]->SetLooping(bLoop); Current = FName(*FPaths::GetBaseFilename(Rel0)); SlotMovie[Back] = Current; NextMove = bStandby ? StandMove : FDGFemMove();
 	bLooping = bLoop; bPending = true; bEnded = false;
 	DGCrumb(FString::Printf(TEXT("film: open %s slot %d loop %d wait %d"), *Current.ToString(), Back, bLoop ? 1 : 0, Wait));
 }
@@ -135,6 +135,16 @@ void ADGFemme::Ended(int32 I)
 void ADGFemme::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	for (int32 I = 0; I < 2; ++I)
+	{
+		const uint8 State = !Players[I] ? 0 : Players[I]->IsPlaying() ? 1 : Players[I]->IsPaused() ? 2 : Players[I]->IsPreparing() ? 3 : Players[I]->IsReady() ? 4 : 5;
+		if (State != LastPlayerState[I])
+		{
+			static const TCHAR* Names[] = { TEXT("missing"), TEXT("playing"), TEXT("paused"), TEXT("preparing"), TEXT("ready"), TEXT("closed") };
+			DGCrumb(FString::Printf(TEXT("film: slot %d movie %s state %s"), I, *SlotMovie[I].ToString(), Names[State]));
+			LastPlayerState[I] = State;
+		}
+	}
 	const bool bHidden = IsHidden();
 	if (!bVisibilityLogged || bHidden != bWasHidden)
 	{
