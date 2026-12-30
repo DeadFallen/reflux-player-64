@@ -654,3 +654,14 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 **Scope and limits:** This reduces CPU-side dynamic material parameter writes after values settle. It does not change cel shading, fog appearance, post-process blend weights, shader complexity or render passes. `Gain` continues updating throughout the original fade. No FPS gain is claimed.
 
 **Regression checks:** Compare level 1–4 entry and fade, `Mod.bCel` toggles, all FogNow variants, `Mod.bFog` toggles, search win/loss transitions, material invalidation/re-discovery and same-camera image output. Android compile and device A/B remain pending.
+
+
+## E-039. Aggregate camera/post-process CPU timing (2026-12-31)
+
+**Finding:** Existing performance reporting exposes whole-frame, Game, Render, RHI and GPU averages, while E-032 measures selected UI work. It does not isolate the cost of `UDGDirector::Camera()`, which performs camera transforms, post-process state calculation and dynamic material parameter handling every tick. This leaves uncertainty about whether the recent parameter-write cleanups affect meaningful Game Thread time.
+
+**Change:** Added a low-frequency aggregate timer around the existing `UDGDirector::Camera()` body. It records average microseconds per call, peak single-call milliseconds, call count and window duration, then emits one `camera-tick` log line per approximately ten seconds through the existing `DGCrumb` path. It does not log each frame or change camera/post-process behavior.
+
+**Scope and limits:** This is Game Thread wall-clock time for the complete Camera function, not GPU time and not a per-pass renderer profile. It includes dynamic material parameter handling and the existing post-process bookkeeping. It cannot by itself separate GPU execution, RHI waits or MediaCodec synchronization. A small timing overhead is added by the aggregate clock reads.
+
+**Validation:** Source diff reviewed. Android compile and device log verification remain pending. On-device captures should compare camera average/peak against whole-frame Game time in the same gameplay window.
