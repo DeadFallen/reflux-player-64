@@ -397,3 +397,11 @@ A transition-only diagnostic now records the first observed visibility state and
 Per-slot `film: slot` state-transition records now complement visibility and open/shown records. Correlate slot state changes with Android MediaCodec lifecycle events to establish whether two decoders overlap during a handoff, how long the old slot remains active, and whether hidden playback persists.
 
 Do not infer physical codec count from UMediaPlayer state alone. Validate against MediaCodec configure/start/stop/release and SurfaceTexture/BufferQueue records. If repeated long-lived overlap is confirmed, evaluate a narrowly scoped lifecycle change with visible-frame continuity and next-animation latency checks.
+
+## 19. Remove redundant Femme transform submissions
+
+**Status:** Implemented in source; runtime verification pending.
+
+`ADGFemme::Pose()` now compares the desired actor location and plane scale with their current values before calling the corresponding setters. This avoids submitting unchanged transforms during stationary pose periods while preserving the existing animation and camera-relative pose calculations.
+
+**Checks required:** Android build; verify stationary standby, animated slide, near-camera pose, movie handoff and transitions between pose states. Compare Game/Render/RHI timings in repeatable match captures. Do not claim a measurable FPS gain until the device A/B confirms it. This change does not address the separate high GPU/RHI workload or MediaCodec backlog.
