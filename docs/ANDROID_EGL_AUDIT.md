@@ -464,3 +464,15 @@ The source contained a diagnostic blind spot:
 These notes are written through the existing DGCrumb() path into the report's run notes and Android log. They are event-based, not per-frame, so the instrumentation does not add a per-frame sampling loop. The logs expose logical slot transitions and state, not Android MediaCodec numeric IDs; correlate them with logcat IDs and BufferQueue events by timestamp.
 
 **No decoder policy was changed:** two-slot Femme double buffering remains intact; hidden actor playback is not paused; UI movie lifecycle and native media options are unchanged. This pass improves evidence only. Compile and device runtime verification are still required.
+
+## E-025. UI media-player teardown fallback (2026-12-31)
+
+**Status:** implemented; runtime/build verification pending.
+
+The UI movie path stores each `UMediaPlayer` in an `FDGMovie` owned by `UDGScreen`. The normal `UDGUI::Close()` path explicitly calls `StopMovies()` before removing the screen. However, `UDGScreen::NativeDestruct()` previously called only `Super::NativeDestruct()`, leaving widget destruction paths that bypass `UDGUI::Close()` without an explicit media close at the widget lifecycle boundary.
+
+**Change:** `UDGScreen::NativeDestruct()` now calls `StopMovies()` before the superclass teardown. The operation is safe on the normal close path because `StopMovies()` empties the Movies array; the second call is therefore a no-op. The change does not alter playback, decoder selection, open/reopen behavior, Femme's two-slot pipeline, or render settings.
+
+**Expected effect:** prevent UI-owned media players from remaining open when a screen is destructed outside the normal `UDGUI::Close()` path. This is a lifecycle/stability safeguard and a possible reduction in stale decoder retention, not a proven fix for the reported 6 FPS match stall.
+
+**Verification:** source-level call-path inspection only. No Unreal build, APK build, Actions run, or device runtime test was performed. Next device capture should verify that every `movie-ui: open` has a corresponding `movie-ui: close` on screen teardown and correlate those notes with MediaCodec release events.
