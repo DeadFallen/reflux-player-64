@@ -378,3 +378,9 @@ No media behavior or decoder policy changed. The next report should correlate th
 Implemented a defensive cleanup at the UDGScreen lifecycle boundary: `NativeDestruct()` now calls `StopMovies()` before `Super::NativeDestruct()`. The normal `UDGUI::Close()` path already calls `StopMovies()`; the second call is harmless because the movie list has been reset. This covers direct UMG/Slate widget destruction paths that do not pass through the normal UI close helper.
 
 This change is intentionally narrow. It does not change decoder overlap, movie open/reopen behavior, Femme double buffering, visibility policy, or rendering quality. It is not claimed as the root-cause fix for the match FPS collapse. Verify on device that UI movie open/close diagnostics pair correctly with MediaCodec release events. Source inspection only so far; no Unreal/APK build or runtime verification has been performed.
+
+## 16. Explicit UI movie source replacement (2026-12-31)
+
+Implemented explicit close-before-open for a reused `UDGScreen` movie image. `FDGMovie` now remembers its assigned file. When the same image is used to open another source, the current player state and source age are logged, the old `UMediaPlayer` source is closed, and only then is the new file opened. This is relevant to the title-to-door movie transition, which reuses the same image/player.
+
+This change is limited to the UI movie path. Femme's separate double-buffered media path remains unchanged. It is a deterministic lifecycle/diagnostic improvement, not a confirmed root-cause fix for the match FPS collapse. Verify the replacement/close diagnostics against MediaCodec release/create events on device. No Unreal/APK build or runtime verification has been performed yet.
