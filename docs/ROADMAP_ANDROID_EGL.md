@@ -278,3 +278,29 @@
 5. Не менять ApplySettings() lifecycle, frame budget mapping, ScreenPercentage, shadows или r.GPUScene.UploadEveryFrame до получения baseline.
 
 Подробные подтверждённые call sites и ограничения описаны в [ANDROID_EGL_AUDIT.md](./ANDROID_EGL_AUDIT.md), записи E-014–E-016. В этом проходе исходники не менялись; APK и Actions не запускались.
+
+## 10. Existing Android profiling path: use before adding new instrumentation
+
+Source audit found an existing frame sampler and report export. This moves the immediate next task from writing a new profiling panel to collecting reproducible captures.
+
+### Current implementation
+- DGCrumb.cpp samples frame delta and Game/Render/RHI/GPU cycle counters from OnEndFrame.
+- A 10-second ticker writes `speed:` and `memory:` lines. Speed includes calculated FPS, slowest frame, share of frames over 40 ms, average Game/Render/RHI/GPU ms, ScreenPercentage and viewport size.
+- Android test menu → PageLook → Report → Save a report now exports `Downloads/RefluxPlayer-report.txt`. The report includes device/OS info, current-run notes and Android logcat.
+- Rolling Android log: `Android/data/com.refluxplayer.app/files/Logs/RefluxPlayer.log`; rotation keeps up to five prior runs.
+
+### P0 capture procedure
+1. Record renderer (GLES/Vulkan), Swappy setting, scene, device temperature/state and whether the scene is warmed up.
+2. Keep the same scene and camera position; let it run for 20–30 seconds without opening the test menu.
+3. At the end of the measurement window, use PageLook → Report → Save a report now. This call resets the current PerfSay accumulator, so do not trigger it mid-window.
+4. Repeat three captures per workload. Keep menu/idle and active-scene workloads separate.
+5. Preserve full `speed:`, `memory:`, `engine ready`, `drawing with` and EGL/GLES/Mali lines in the report/log.
+6. Compare GLES and Vulkan in separate runs. Do not change ScreenPercentage, shadows or Swappy between baseline repetitions.
+
+### Instrumentation gap / follow-up
+- Current report contains average timings, slowest frame and percentage slower than 25 FPS, but no p50/p95/p99.
+- GPU cycles are printed as `chip 0.0` if the RHI does not provide a usable value; the current output does not explicitly distinguish unavailable timing from a true zero.
+- Test-menu Fps overlay is smoothed and should not be used as the primary measurement.
+- Do not add a second sampler until actual reports show what is missing. First possible code change after baseline: make GPU timing availability explicit and add frame-time percentiles with bounded memory/low overhead.
+
+See E-018 and E-019 in [ANDROID_EGL_AUDIT.md](./ANDROID_EGL_AUDIT.md).
