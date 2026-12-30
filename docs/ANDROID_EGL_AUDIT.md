@@ -567,3 +567,23 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 **Expected report line:** `ui-tick: fits avg ... us/call peak ...; media-end avg ... us/active-poll peak ...; windows ... s`.
 
 **Next validation:** Build the Android target, run the same match scenario, export a report, and inspect whether these values are large enough to matter relative to Game/Render/RHI/GPU frame times. Do not throttle media polling or cache layout until the measurement demonstrates a material cost. This instrumentation does not target GPU/RHI cost and is not expected to produce an FPS gain by itself.
+
+
+## E-033. Preserve visual quality while pursuing the 24 FPS milestone (2026-12-31)
+
+**User requirement / project constraint:** Performance work must not turn the image into a visibly degraded low-quality mode. The 24 FPS target remains at 100% render scale and must preserve the intended scene presentation.
+
+**Explicit no-go shortcuts:**
+- No blanket reduction of ScreenPercentage or dynamic resolution to meet the number.
+- No blanket shadow-quality/resolution reduction, shadow disabling, HDR disabling, or deferred-to-forward switch without a scene-specific correctness and image-quality comparison.
+- No removal or simplification of the cel/screen shading path, CustomDepth data, material features, video resolution, texture resolution, or animation fidelity as an unmeasured shortcut.
+- No device-wide/system-driver replacement.
+
+**Allowed optimization direction:** Remove redundant CPU work and render submissions; reduce avoidable synchronization and resource transitions; reuse stable resources; avoid invisible/off-screen work only where visibility and lifecycle semantics are proven; reduce duplicated passes or overdraw only when the resulting image is equivalent. Any visual change must be captured in a same-camera A/B and reviewed for edges, gradients, shadows, reflections, cel shading, transparency, and video composition.
+
+**Relevant source observations:**
+- AndroidEngine.ini pins render scale at 100%, deferred mobile shading, HDR, CustomDepth=3, shadow quality 3 and 1024 shadow limits. These are treated as the quality baseline, not knobs to lower by default.
+- ADGFemme uses a two-player/two-texture handoff for video continuity. Its plane disables cast shadows but uses CustomDepth and a dynamic movie material. Its tick continues pose and mouth updates; the actor's hidden state is logged but does not currently pause media playback. Do not pause or reduce video quality without proving that the relevant hidden state occurs in the measured match window and that resume/transition behavior remains seamless.
+- ADGFirefly is an instanced effect with CPU-side particle/trail simulation and per-instance custom data/transforms. Its code sets CastShadow(false), so it is not an obvious shadow-map contributor. Its activity is event-driven around Femme disappearance; its cost must be measured in the exact match capture before changing effect density or appearance.
+
+**Validation gate for any proposed visual optimization:** Keep a reference capture and candidate capture at the same camera, scene state, 100% render scale and device thermal state. Compare image composition and material behavior as well as frame-time distribution. A faster but visibly worse image does not pass this milestone.
