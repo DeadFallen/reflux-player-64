@@ -45,6 +45,7 @@ private:
 	void NewTexture(int32 I); FName Current;
 	 TMap<FName, FDGMouthClip> Clips; UPROPERTY() TArray<TObjectPtr<UTexture2D>> MouthKeep;
 	int32 Mouth = 0; double MouthT = 0; float Loud = 0; FName Shown; void MouthTick();
+	int32 LastMouthFrame = INDEX_NONE; int32 LastMouthState = INDEX_NONE; FName LastMouthMovie; bool bMouthOn = false;
 	FDGFemMove Move, NextMove, StandMove; FVector Home = FVector::ZeroVector; float MoveT = 0; void Pose();
 	void Open(const FString& Rel, bool bLoop);
 	UFUNCTION() void Ended0() { Ended(0); }
