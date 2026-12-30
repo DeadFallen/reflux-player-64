@@ -434,3 +434,15 @@ Runtime APK, device capture и Actions в этом проходе не запу�
 5. Не удалять double buffering и не добавлять общий decoder pool до доказательства, что именно overlap вызывает stall. Упрощение может вернуть чёрные/пустые кадры или видимый разрыв.
 
 **Изменений Femme lifecycle пока не внесено.** Подтверждена архитектура и ожидаемый overlap; фактическое число одновременно активных Android decoder instances остаётся runtime-вопросом.
+
+### E-023. Hidden Femme actor does not stop its media decoder
+
+Дополнительная проверка call sites SetActorHiddenInGame() и ADGFemme::Tick():
+- Femme скрывается в search flow (DGSearch.cpp: переход в search и HideSearchFam; DGScript.cpp: SearchMode_Fam / BP_Event000_FamWave).
+- Эти вызовы меняют видимость Actor, но не вызывают Pause(), Close() или Stop() для текущего UMediaPlayer.
+- ADGFemme::Tick() не проверяет IsHidden() и продолжает обычную обработку каждый frame. MediaPlayer также не имеет явного pause/close на скрытие.
+- Следовательно, скрытый Femme потенциально продолжает декодировать standby/action movie, хотя plane не виден. Это доказанный lifecycle факт на уровне исходников; фактическое энергопотребление/нагрузка decoder в скрытом состоянии ещё не измерены.
+
+**Ограничение применимости:** в проблемном match capture Femme явно показывается (Femme()->SetActorHiddenInGame(false) в начале Match), поэтому hidden decoding не объясняет напрямую падение FPS в этой конкретной сцене. Это отдельный оптимизационный кандидат для search/event transitions и фоновых состояний.
+
+**Безопасное следующее действие:** runtime A/B на одной и той же скрытой Femme сцене: оставить actor hidden на 20–30 секунд и сравнить MediaCodec activity/CPU/GPU/BufferQueue с видимым standby movie. Только после проверки добавить корректную pause/resume логику с учётом двухслотового swap, hold-first-frame, looping и восстановления последнего кадра. Сейчас код не менялся.
