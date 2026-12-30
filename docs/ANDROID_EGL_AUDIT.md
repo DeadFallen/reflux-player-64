@@ -313,3 +313,13 @@ ApplySettings() включает VSync при FrameRate == 2 и снимает f
 5. Сравнить активный gameplay tick с меню, где UDGDirector::IsTickable() false. Не трактовать отсутствие dynamic resolution в меню как отсутствие работы механизма в игре.
 
 Runtime APK, device capture и Actions в этом проходе не запускались. Изменения исходников не вносились.
+
+### E-017. Diagnostic Android package configuration already exists, but no project-specific stat capture path is wired
+
+**Files:** Player/Tools/package_android.sh, Player/Source/RefluxPlayer.Target.cs, Player/Source/DrunkenGoddess/DGMod.cpp.
+
+- The Android packaging script accepts Shipping or Development and passes the selected value as BuildCookRun client config. Therefore a Development APK can be packaged without creating a second build script.
+- Android also has the in-game test menu (DGMod; touch T button), and the code has selected command-line diagnostics such as DGTrace. The inspected module does not expose a dedicated in-game profiling panel or a project-owned CSV capture workflow.
+- The packaging script always passes -nodebuginfo to BuildCookRun but separately extracts libUnreal.so symbols from the existing Binaries/Android tree. The actual usefulness of those symbols for a Development package depends on the matching build artifacts; do not assume the script creates a fully instrumented profiler build.
+
+**Next check:** before editing C++, verify on the actual UE 5.8 Development APK whether the built-in stat commands are reachable through the Android input/console path and whether CSV profiling is compiled in. If not, add a narrowly gated diagnostic path only after selecting the lowest-risk way to expose it. No persistent per-frame logging.
