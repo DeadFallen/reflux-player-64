@@ -384,3 +384,11 @@ This change is intentionally narrow. It does not change decoder overlap, movie o
 Implemented explicit close-before-open for a reused `UDGScreen` movie image. `FDGMovie` now remembers its assigned file. When the same image is used to open another source, the current player state and source age are logged, the old `UMediaPlayer` source is closed, and only then is the new file opened. This is relevant to the title-to-door movie transition, which reuses the same image/player.
 
 This change is limited to the UI movie path. Femme's separate double-buffered media path remains unchanged. It is a deterministic lifecycle/diagnostic improvement, not a confirmed root-cause fix for the match FPS collapse. Verify the replacement/close diagnostics against MediaCodec release/create events on device. No Unreal/APK build or runtime verification has been performed yet.
+
+## 17. Femme hidden/visible playback correlation
+
+The source call graph confirms that Search/event scripts hide and show Femme independently of media playback, while Match entry explicitly shows her. Do not pause or close hidden playback as a speculative FPS fix: the current two-slot design may intentionally predecode the next visible frame.
+
+A transition-only diagnostic now records the first observed visibility state and subsequent changes, together with current/shown movie, pending swap and coarse front/back player states. This adds no per-frame logging and changes no playback behavior.
+
+**Next device check:** compare the visibility records with Femme film open/shown events and MediaCodec lifecycle events. First establish whether a hidden actor retains an active decoder, whether the next visible state requires the already-decoded frame, and whether hidden playback overlaps with UI overlay movies. Only then consider a lifecycle optimization, with a visible-transition/black-frame regression check.
