@@ -537,11 +537,14 @@ void UDGDirector::PhoneRes(float Pct, int32 Fps)
 }
 void UDGDirector::PhoneResTick(float Dt)
 {
-#if PLATFORM_ANDROID || PLATFORM_IOS
+#if PLATFORM_ANDROID
+	// Android baseline is fixed at native 100% scale; keep the Mali workload measurable.
+	(void)Dt;
+#elif PLATFORM_IOS
 	if (GResMax <= 0 || Dt <= 0 || Dt > .25f) return; // loading or a stop: says nothing
 	const float Gpu = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)), Ms = Gpu > 1 ? Gpu : Dt * 1000; const bool bChip = Gpu > 1;
 	GResSlow = Ms > GResBudget * 1.08f ? GResSlow + Dt : 0; GResFast = Ms < GResBudget * (bChip ? .78f : 1.03f) ? GResFast + Dt : 0;
-	const float Step = GResMax * .05f, Lo = GResMax * .8f; GResAge += Dt; if (GResAge > 20) { GResAge = 0; GResCeil += Step; } // now and then try larger again
+	const float Step = GResMax * .05f, Lo = GResMax * .8f; GResAge += Dt; if (GResAge > 20) { GResAge = 0; GResCeil += Step; }
 	if (GResSlow > .5f && GResNow > Lo + .01f) { GResCeil = GResNow; GResNow = FMath::Max(Lo, GResNow - (Ms > GResBudget * 1.5f ? 2 : 1) * Step); GResSlow = GResFast = 0; GResAge = 0; ResApply(); }
 	else if (GResFast > (bChip ? 1.5f : 5.f) && GResNow < GResMax - .01f && GResNow + Step < GResCeil - .01f) { GResNow = FMath::Min(GResMax, GResNow + Step); GResFast = 0; ResApply(); }
 #endif
