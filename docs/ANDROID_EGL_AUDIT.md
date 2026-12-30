@@ -476,3 +476,17 @@ The UI movie path stores each `UMediaPlayer` in an `FDGMovie` owned by `UDGScree
 **Expected effect:** prevent UI-owned media players from remaining open when a screen is destructed outside the normal `UDGUI::Close()` path. This is a lifecycle/stability safeguard and a possible reduction in stale decoder retention, not a proven fix for the reported 6 FPS match stall.
 
 **Verification:** source-level call-path inspection only. No Unreal build, APK build, Actions run, or device runtime test was performed. Next device capture should verify that every `movie-ui: open` has a corresponding `movie-ui: close` on screen teardown and correlate those notes with MediaCodec release events.
+
+## E-026. Explicit replacement of a UI movie source (2026-12-31)
+
+**Status:** implemented; build/runtime verification pending.
+
+The UI movie pool is keyed by `UImage*`. Calling `UDGScreen::Movie()` again for an image already in the pool reused the same `UMediaPlayer` and called `OpenFile()` for the next source without an explicit close of the previous source. The title screen does this when replacing its looping title movie with the door-opening movie. Relying on implicit source replacement leaves the teardown timing to the media backend, which is especially undesirable on Android where decoder release can be asynchronous.
+
+**Change:** `FDGMovie` now records the currently assigned relative file. Before reusing a player for a different/opened source, `Movie()` records the previous source, age and player state, calls `Close()`, then opens the requested file. The diagnostic line is `movie-ui: replace <old> with <new> image <name> age <seconds> state <state>`. The new source is recorded after the close. Screen destruction still calls `StopMovies()` as a final cleanup.
+
+**Scope:** this affects only UI movies managed by `UDGScreen`. It does not change Femme's independent two-player/two-texture double-buffer pipeline, visibility behavior, media format, frame rate, or rendering settings.
+
+**Expected effect:** make UI decoder replacement explicit and improve correlation between source replacement and MediaCodec lifecycle events. It may reduce transient decoder overlap during UI movie transitions, but does not prove or claim to fix the match-scene 6 FPS stall.
+
+**Verification:** source-level inspection only. No Unreal/APK build, Actions run, or device runtime test was performed. On-device follow-up: inspect `movie-ui: replace` and `movie-ui: close` entries alongside MediaCodec release/create events and the RHI/GPU frame-time series.
