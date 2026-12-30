@@ -458,4 +458,9 @@ void UDGScreen::StopMovies()
 	}
 	Movies.Reset();
 }
-void UDGScreen::NativeDestruct() { Super::NativeDestruct(); }
+void UDGScreen::NativeDestruct()
+{
+	// UDGUI::Close() normally stops movies first; keep widget teardown safe when Slate/UMG removes it directly.
+	StopMovies();
+	Super::NativeDestruct();
+}
