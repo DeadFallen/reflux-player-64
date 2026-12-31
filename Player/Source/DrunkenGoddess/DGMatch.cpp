@@ -80,6 +80,14 @@ void UDGDirector::Music()
 static float Keys(const float (*K)[3], int32 N, float T) { if (T <= K[0][0]) return K[0][1]; for (int32 I = 1; I < N; ++I) if (T < K[I][0]) { const float D = K[I][0] - K[I - 1][0], S = (T - K[I - 1][0]) / D, S2 = S * S, S3 = S2 * S; return (2 * S3 - 3 * S2 + 1) * K[I - 1][1] + (S3 - 2 * S2 + S) * D * K[I - 1][2] + (3 * S2 - 2 * S3) * K[I][1] + (S3 - S2) * D * K[I][2]; } return K[N - 1][1]; }
 static float SwayAt(float T) { static const float K[6][3] = { { -.4482f, -.3147f, 0 }, { 0, .0008f, 0 }, { .4601f, 1.2258f, .0743f }, { 1.0157f, .0737f, -1.8567f }, { 1.5443f, -.7866f, -.0861f }, { 2, 0, 0 } }; return Keys(K, 6, T) * .5f; }
 static float SwayTurn(float T) { static const float K[6][3] = { { -.5f, -1, 0 }, { 0, 0, 0 }, { .5f, 1, 0 }, { 1, 0, -2 }, { 1.5f, -1, 0 }, { 2, 0, 0 } }; return Keys(K, 6, T) * 8; }
+static void GlassNumberPose(ADGSprite* Number, ADGSprite* GlassActor, float T)
+{
+	if (!IsValid(Number) || !IsValid(GlassActor)) return;
+	const float L = SwayAt(T);
+	const FRotator Rt(SwayTurn(T), 0, 0);
+	Number->SetActorLocation(GlassActor->GetActorLocation() + FVector(L, 2 + L, 10 + L) + Rt.RotateVector(FVector(0, 0, 5.4 * Number->GetActorScale3D().X)));
+	Number->SetActorRotation(Rt);
+}
 static const FVector Spot[3] = { FVector(-26.6, -142, 120.5), FVector(0, -142, 120.5), FVector(26.6, -142, 120.5) };
 void UDGDirector::GlassesClear() { for (auto* L : { &Glass, &GlassNo, &Ring }) { for (auto& S : *L) if (IsValid(S)) S->Destroy(); L->Reset(); } }
 void UDGDirector::GlassLook(int32 I, bool bHot)
@@ -87,7 +95,7 @@ void UDGDirector::GlassLook(int32 I, bool bHot)
 	if (!Glass.IsValidIndex(I) || !IsValid(Glass[I])) return; const glass_t& X = G.glass[I]; const FVector At = GlassAt[I];
 	const bool bEvent = Labels.Num() > 0; if (!IsValid(Ring[I])) { Ring[I] = ADGSprite::Make(GetWorld(), At + FVector(0, 1, .6), 18); Ring[I]->Picture(TEXT("/Game/Bacchus/Art/Effect/Glass/T_MAT_CIRCLE"), 21); Ring[I]->SetActorRotation(FRotator(0, 0, -78)); Ring[I]->SetActorHiddenInGame(true); }
 	if (!IsValid(GlassNo[I])) GlassNo[I] = ADGSprite::Make(GetWorld(), At, 24);
-	const bool bThere = !X.removed && X.taken == WHO_NONE; GlassNo[I]->SetActorHiddenInGame(!bThere || (bEvent && !Labels.IsValidIndex(I))); GlassNo[I]->Number(FMath::Clamp<int32>(X.abv, -99, 99), !X.known, bHot, 10.5f, bHot ? 6.f : 8.4f, bHot ? 5.4f : 7.2f); /* Update Text V2: planes at 7, pointed at 5, under a holder of .6 or .8; three signs 12 and 9 (WideNumberSpacing) */ GlassNo[I]->Mark(bHot ? 5 : 4); if (Labels.IsValidIndex(I)) GlassNo[I]->Label(Labels[I], bHot); GlassNo[I]->SetActorScale3D(FVector(bHot ? 1.333f : 1.f));
+	const bool bThere = !X.removed && X.taken == WHO_NONE; GlassNo[I]->SetActorHiddenInGame(!bThere || (bEvent && !Labels.IsValidIndex(I))); GlassNo[I]->Number(FMath::Clamp<int32>(X.abv, -99, 99), !X.known, bHot, 10.5f, bHot ? 6.f : 8.4f, bHot ? 5.4f : 7.2f); /* Update Text V2: planes at 7, pointed at 5, under a holder of .6 or .8; three signs 12 and 9 (WideNumberSpacing) */ GlassNo[I]->Mark(bHot ? 5 : 4); if (Labels.IsValidIndex(I)) GlassNo[I]->Label(Labels[I], bHot); GlassNo[I]->SetActorScale3D(FVector(bHot ? 1.333f : 1.f)); if (!GlassNo[I]->IsHidden()) GlassNumberPose(GlassNo[I], Glass[I], GSwayT[I]);
 	Glass[I]->Tint(FLinearColor::White * (bHot ? 2.f : 1.f)); Ring[I]->Tint(FLinearColor(2.2f, 1.9f, 2.1f)); Ring[I]->SetActorHiddenInGame(!bThere || !X.known || bEvent);
 }
 /** BP_Glass.Select: its number turns red and grows, the glass is snatched away. */
@@ -103,8 +111,9 @@ void UDGDirector::NumberSway(float Dt)
 	for (int32 I = 0; I < Ring.Num(); ++I) if (IsValid(Ring[I])) { if (Ring[I]->IsHidden()) RingT[I] = 0; else { RingT[I] += Dt; Ring[I]->SetActorScale3D(FVector(FMath::Clamp(RingT[I] * 2, .001f, 1.f) * (1 + .1f * (FMath::Sin(RingT[I] * 1.256637f) * .5f + .5f)))); } }
 	for (int32 I = 0; I < GlassNo.Num() && I < Glass.Num(); ++I) if (IsValid(GlassNo[I]) && IsValid(Glass[I]))
 	{
-		GSwayT[I] = FMath::Fmod(GSwayT[I] + Dt * GSwayV[I], 1.95f); const float L = SwayAt(GSwayT[I]);
-		const FRotator Rt(SwayTurn(GSwayT[I]), 0, 0); GlassNo[I]->SetActorLocation(Glass[I]->GetActorLocation() + FVector(L, 2 + L, 10 + L) + Rt.RotateVector(FVector(0, 0, 5.4 * GlassNo[I]->GetActorScale3D().X))); GlassNo[I]->SetActorRotation(Rt); // 9 above the holder, which turns
+		GSwayT[I] = FMath::Fmod(GSwayT[I] + Dt * GSwayV[I], 1.95f);
+		// Keep the sway phase advancing while hidden, but do not submit invisible transforms.
+		if (!GlassNo[I]->IsHidden()) GlassNumberPose(GlassNo[I], Glass[I], GSwayT[I]); // 9 above the holder, which turns
 	}
 }
 void UDGDirector::GlassesMake(bool bStart)
