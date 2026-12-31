@@ -266,6 +266,16 @@ def recovery(fetch, manifest, pin, bulk_key, idx_key, source, broken):
           f"data_layers={recovered.calls} index_layers={index_window.calls}")
 
 
+def verify_access(registry, pin, first, *, bootstrap):
+    if bootstrap:
+        # Fixed, generated fixture with public test key only. Transport can
+        # succeed even if this package is public; this is never a privacy gate.
+        require(registry.package == BOOTSTRAP_PACKAGE, "bootstrap package mismatch")
+        report("privacy_acceptance=pending synthetic_transport_only=true")
+    else:
+        registry.check_private(pin, first)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("publish", "restore", "bootstrap-publish", "bootstrap-restore"))
@@ -304,7 +314,7 @@ def main():
             require(digest(manifest) == pin, "manifest pin mismatch")
             first = json.loads(manifest)["layers"][0]["digest"]
             require(re.fullmatch(r"sha256:[0-9a-f]{64}", first), "malformed blob digest")
-            registry.check_private(pin, first)
+            verify_access(registry, pin, first, bootstrap=bootstrap)
             recovery(lambda name: registry.get("blobs", name), manifest, pin, *keys(master, salt),
                      source, lambda name: registry.get("blobs", name, cut=64))
     except ProbeError as error:

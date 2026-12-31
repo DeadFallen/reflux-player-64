@@ -133,6 +133,19 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual([call.kwargs["bearer"] for call in request.call_args_list],
                          [None, None, "anonymous", "anonymous"])
 
+    def test_bootstrap_transport_does_not_weaken_private_gate(self):
+        for package, bootstrap in ((probe.BOOTSTRAP_PACKAGE, True), (probe.PACKAGE, False)):
+            with self.subTest(package=package):
+                registry = probe.Registry(package)
+                with patch.object(registry, "check_private") as check, contextlib.redirect_stdout(io.StringIO()):
+                    probe.verify_access(registry, "pin", "blob", bootstrap=bootstrap)
+                    if bootstrap:
+                        check.assert_not_called()
+                    else:
+                        check.assert_called_once_with("pin", "blob")
+        with self.assertRaises(probe.ProbeError):
+            probe.verify_access(probe.Registry(probe.PACKAGE), "pin", "blob", bootstrap=True)
+
     def test_public_response_is_rejected_without_fetching_body(self):
         reg = probe.Registry()
         response = Response(200, body=b"unexpected public data")
