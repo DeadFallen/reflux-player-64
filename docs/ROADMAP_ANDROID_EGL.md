@@ -533,3 +533,15 @@ Added a low-frequency `camera-tick` aggregate timing line around `UDGDirector::C
 - [ ] Device-check multi-plane sprites, Solid, Effect, Tint and Fade; compare visual output and Game/Render/RHI timings.
 
 No rendering quality, textures, shaders, shadows, render scale or animation cadence were changed. Runtime benefit remains unmeasured.
+
+
+### E-045 — Skip invisible glass-number transform submissions
+
+- [x] Keep the sway phase advancing for every valid glass/number pair.
+- [x] Skip location/rotation setters while the number actor is hidden.
+- [x] Apply the current pose immediately when `GlassLook()` reveals the number, after scale is set.
+- [ ] Build Android ARM64 and verify helper/API compatibility.
+- [ ] Device-check hide/reveal, taken/removed glasses, event labels, hot scaling and repeated rounds.
+- [ ] Compare visual output and Game/Render/RHI timings against the same match baseline.
+
+No visual-quality or render-setting changes. Runtime benefit remains unmeasured.
