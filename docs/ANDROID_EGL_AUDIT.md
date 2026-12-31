@@ -726,3 +726,14 @@ The sprite `Look()` path can be called repeatedly with the same effective tint (
 The cache is invalidated when a new plane/material is created, when `Solid()` replaces material instances, and when `Effect()` installs its effect material. Fade still writes every frame while opacity changes; colour changes still propagate immediately. Null material pointers are safely skipped. No texture, shader, draw-call, animation, shadow, render-scale or visual-quality policy changed.
 
 This is a narrow reduction in redundant CPU-side material parameter submissions. It does not reduce GPU shader work or per-frame fade updates. Verify sprite setup, multi-plane numbers, Solid conversion, Effect materials, Tint changes and Fade completion on an Android build. No FPS gain is claimed before device A/B measurement.
+
+
+## E-045. Skip invisible glass-number transform submissions
+
+**Status:** source change committed; build/device verification pending.
+
+During the match, `UDGDirector::NumberSway()` advanced the sway phase and submitted location/rotation updates for all valid glass-number sprites, including numbers hidden because their glass was removed, taken, or not currently eligible for display. The phase update is retained for every valid pair, but transform setters are now skipped while the number actor is hidden. A shared pose helper applies the original location/rotation formula.
+
+When `GlassLook()` makes a number visible, it immediately applies the current sway pose after its scale is set. This avoids a stale first visible frame while preserving continuous sway phase. Visible numbers retain the original per-frame motion and scale-dependent offset. No material, animation, shadow, texture, render-scale or quality setting changed.
+
+Validate hidden-to-visible transitions, taken/removed glasses, labels/events, hot-number scaling and repeated rounds. No FPS gain is claimed before device A/B. The change only removes transform submissions for currently invisible actors; it does not reduce visible glass animation work.
