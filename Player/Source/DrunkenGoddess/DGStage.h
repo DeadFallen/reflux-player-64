@@ -38,6 +38,7 @@ private:
 	TArray<float> Ends; float T = 0, Spd = 1; int32 Shown = -1; bool bLoop = false, bVanish = false; TFunction<void()> OnDone;
 	FVector P0, P1; float PT = 0, PL = 0, S1 = 1, S0 = 1, ST = 0, SL = 0, O0 = 1, O1 = 1, OT = 0, OL = 0, Clock = 0; bool bDie = false; int32 Sort = 0;
 	void Plane(int32 I, UTexture2D* Tx, float X, float H, float Aspect); void Look();
+	FLinearColor LastLookColor = FLinearColor::Transparent; bool bLookCached = false;
 };
 
 /** A picture by its file name alone, wherever it lies. */
