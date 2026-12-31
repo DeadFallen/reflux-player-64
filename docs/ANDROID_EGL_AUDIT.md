@@ -779,3 +779,28 @@ Validate hidden-to-visible transitions, taken/removed glasses, labels/events, ho
 ### Вывод и следующий шаг
 
 Существующий sampler достаточен для первого грубого сравнения FPS и средних потоковых времён; второй per-frame sampler сейчас не нужен. Следующий безопасный шаг — получить один report с целевого Redmi 14C в GLES и внешний/Android system trace для EGL/GLES strings, RSS/PSS, MediaCodec и BufferQueue. Затем решить, расширять ли sampler percentile/GPU-valid counters, не добавляя постоянный per-frame logging.
+
+
+## 10. E-048 — Android config и Java/UPL surface telemetry audit (2026-12-31)
+
+**Статус:** source-level audit завершён; runtime EGL capture не выполнялся.
+
+### Проверенные файлы и факты
+
+- `Player/Config/Android/AndroidEngine.ini`: Android renderer config фиксирует mobile deferred shading (`r.Mobile.ShadingPath=1`), framebuffer fetch off, mobile AA, movable spotlight shadows, Mobile HDR, CustomDepth=3 и native render scale `r.ScreenPercentage=100`. Также задан `r.GPUScene.UploadEveryFrame=1`; комментарий в файле связывает это с исправлением Adreno 619 position corruption. Это настройка общего Android конфига, а не Mali-специфичная оптимизация; менять её без A/B и проверки корректности нельзя.
+- `Player/Config/DefaultDeviceProfiles.ini`: `Electra.AndroidUseGpuOutputPath=1` назначается только Adreno профилям. Комментарий прямо предупреждает о пропаже Femme/crash на Mali и PowerVR. Не переносить этот путь на Redmi 14C/Mali-G52.
+- `Player/Tools/package_android.sh`: сборка запускается через UE 5.8 RunUAT, Android ASTC, использует NDK 27.2.12479018 и JDK 21 из локального macOS Android install; лог сохраняется в `Player/Saved/package_android.log`. Это подтверждает ожидаемую сборочную конфигурацию скрипта, но не конкретную среду ранее собранного APK.
+- `Player/Build/Android/src/com/refluxplayer/app`: кастомные Java файлы относятся к downloader/OBB; отдельного пользовательского Activity/GL surface telemetry класса в этой директории нет. `DownloaderActivity.java` наследуется от Epic `GameActivity`, но не содержит собственного EGL/GLES surface inspection.
+- В доступном Android-specific source/config пути не найден проектный вызов `eglQueryString`, `eglGetConfigAttrib`, `glGetString` или `ANativeWindow_getFormat`. Значит, текущий проектный report не фиксирует фактический EGL vendor/renderer/version/extensions, EGLConfig attributes или native window pixel format.
+
+### Вывод
+
+Не добавлять EGL probes в downloader activity: это не основной runtime GameActivity и может вообще не покрыть игровой surface. Следующий корректный путь — использовать Android/UE runtime hook, который исполняется после создания основного GLES context и на том же GL thread, либо собрать device-side диагностический capture без изменения игрового рендера. При внедрении логировать только один раз на context creation/context recreation, а не каждый кадр. Не менять текущие Android rendering CVars в рамках диагностики.
+
+### Runtime capture checklist
+
+- `GL_VENDOR`, `GL_RENDERER`, `GL_VERSION`, `GL_EXTENSIONS` через `glGetString` в current context.
+- `EGL_VENDOR`, `EGL_VERSION`, `EGL_EXTENSIONS` через `eglQueryString(display, ...)`.
+- EGLConfig: red/green/blue/alpha/depth/stencil sizes, config caveat, surface/renderable type, native visual ID.
+- Android native window format и фактические dimensions при создании/изменении surface.
+- Повторить логирование после context loss/recreation; записать выбранный RHI и активный device profile.
