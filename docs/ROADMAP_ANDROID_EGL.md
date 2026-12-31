@@ -522,3 +522,14 @@ Added a low-frequency `camera-tick` aggregate timing line around `UDGDirector::C
 - [ ] Сопоставить Game/Render/RHI timings и `sprite-tick` с baseline.
 
 **Ограничения:** оптимизация убирает только повторные actor-transform submissions при неизменной ориентации. Она не снижает число draw calls, анимационные обновления, материал/текстурную нагрузку или качество изображения. Build/device verification pending.
+
+
+### E-044 — Cache unchanged sprite tint
+
+- [x] Add an effective RGBA last-applied cache in `ADGSprite::Look()`.
+- [x] Invalidate on plane/material creation and material replacement in `Solid()` / `Effect()`.
+- [x] Preserve per-frame writes while Fade changes opacity and preserve immediate Tint changes.
+- [ ] Build Android ARM64 and check compiler compatibility.
+- [ ] Device-check multi-plane sprites, Solid, Effect, Tint and Fade; compare visual output and Game/Render/RHI timings.
+
+No rendering quality, textures, shaders, shadows, render scale or animation cadence were changed. Runtime benefit remains unmeasured.
