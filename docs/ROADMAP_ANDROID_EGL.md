@@ -22,7 +22,9 @@
 показывает дефицит 17,79 ГиБ при хранении ZIP и дерева вместе. [Dry-run](https://github.com/DeadFallen/reflux-player-64/actions/runs/52994844612)
 остановлен на 403. [Bootstrap E-050.1](https://github.com/DeadFallen/reflux-player-64/actions/runs/53002356773)
 остановился после HTTP 202 и до PUT слоя на проверке Location. Относительные
-адреса upload исправлены локально. Фактическая публикация, права GHCR и
+адреса upload исправлены локально. [Повторный запуск](https://github.com/DeadFallen/reflux-player-64/actions/runs/53003255762)
+отклонил путь Location. Добавлена поддержка singular /blobs/upload/,
+10 локальных тестов прошли. Фактическая публикация, права GHCR и
 восстановление остаются открытыми. E-050.2 не начат.
 
 **E-049:** [Протокол P0 и запрос FrameTimeline](./ANDROID_EGL_AUDIT.md#11-e-049--воспроизводимый-baseline-по-frametimeline) подготовлены. Проверена математика на SQLite. Проверка Perfetto и замеры на телефоне открыты.

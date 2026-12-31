@@ -137,8 +137,16 @@ class Registry:
             require(parsed.scheme == "https" and parsed.hostname == "ghcr.io"
                     and parsed.username is None and parsed.port in (None, 443),
                     "upload location outside registry origin")
-            require(parsed.path.startswith(f"/v2/{self.package}/blobs/uploads/"),
-                    "upload location outside fixed package")
+            # GHCR has used the singular /blobs/upload/ form in Location.
+            # Accept either spelling within the fixed package only.
+            prefixes = tuple(f"/v2/{self.package}/blobs/{route}/"
+                             for route in ("upload", "uploads"))
+            prefix = next((p for p in prefixes if parsed.path.startswith(p)), None)
+            require(prefix is not None, "upload location outside fixed package")
+            session = urllib.parse.unquote(parsed.path[len(prefix):])
+            require(session and session not in {".", ".."} and "/" not in session
+                    and "\\" not in session and "%" not in session and not parsed.fragment,
+                    "invalid upload session path")
             dest = upload + ("&" if parsed.query else "?") + urllib.parse.urlencode({"digest": name})
             self.request("PUT", dest, data=body, bearer=self.token, expected=(201,), limit=0)
         _, headers, _ = self.request("PUT", self.url("manifests", tag), data=manifest,

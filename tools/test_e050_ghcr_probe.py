@@ -72,11 +72,27 @@ class ProbeTest(unittest.TestCase):
         url = request.call_args_list[1].args[1]
         self.assertIn(f"/v2/{probe.BOOTSTRAP_PACKAGE}/blobs/uploads/session?state=opaque&digest=", url)
 
+    def test_upload_ghcr_singular_location(self):
+        registry = probe.Registry(probe.BOOTSTRAP_PACKAGE)
+        name = "sha256:" + "1" * 64
+        manifest = b"fixture"
+        location = f"/v2/{probe.BOOTSTRAP_PACKAGE}/blobs/upload/session?state=opaque"
+        with patch.object(registry, "request", side_effect=[
+            (202, {"Location": location}, b""),
+            (201, {}, b""),
+            (201, {"Docker-Content-Digest": probe.digest(manifest)}, b""),
+        ]) as request:
+            registry.push({name: b"chunk"}, manifest, "fixture")
+        self.assertIn(location + "&digest=", request.call_args_list[1].args[1])
+
     def test_upload_unsafe_location_stops_before_blob(self):
         for headers, reason in (
             ({}, "missing"),
             ({"Location": "https://example.invalid/?opaque"}, "outside registry origin"),
             ({"Location": "/v2/deadfallen/other/blobs/uploads/session"}, "outside fixed package"),
+            ({"Location": "/v2/deadfallen/other/blobs/upload/session"}, "outside fixed package"),
+            ({"Location": f"/v2/{probe.BOOTSTRAP_PACKAGE}/blobs/upload/%2e%2e%2fother"}, "invalid upload session"),
+            ({"Location": f"/v2/{probe.BOOTSTRAP_PACKAGE}/blobs/upload/session#fragment"}, "invalid upload session"),
         ):
             with self.subTest(reason=reason):
                 registry = probe.Registry(probe.BOOTSTRAP_PACKAGE)
