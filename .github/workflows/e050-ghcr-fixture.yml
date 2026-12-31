@@ -1,0 +1,83 @@
+name: E-050.1 private GHCR fixture
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: e050-ghcr-fixture
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'DeadFallen/reflux-player-64' &&
+      github.event.repository.visibility == 'public' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: e050-ghcr-test
+    permissions:
+      packages: write
+    outputs:
+      pin: ${{ steps.publish.outputs.pin }}
+      salt: ${{ steps.publish.outputs.salt }}
+    steps:
+      - &checkout
+        name: Checkout trusted SHA
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+      - &acl
+        name: Require existing private package and owner ACL attestation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          E050_PACKAGE_APPROVED: ${{ vars.E050_PACKAGE_APPROVED }}
+        run: |
+          test "$E050_PACKAGE_APPROVED" = deadfallen/e050-oci-fixture
+          test "$(gh api /users/DeadFallen/packages/container/e050-oci-fixture --jq .visibility)" = private
+          echo 'package_visibility=private; ACL checked by owner'
+      - &crypto
+        name: Load Ubuntu cryptography package
+        shell: bash
+        run: |
+          if ! /usr/bin/python3 -I -c 'import cryptography'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends python3-cryptography
+          fi
+      - name: Publish only synthetic fixture
+        id: publish
+        env:
+          E050_PACKAGE_APPROVED: ${{ vars.E050_PACKAGE_APPROVED }}
+          E050_TEST_KEY: ${{ secrets.E050_TEST_KEY }}
+          E050_REGISTRY_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -E -s -B tools/e050_ghcr_probe.py publish
+
+  restore:
+    needs: publish
+    if: >-
+      github.repository == 'DeadFallen/reflux-player-64' &&
+      github.event.repository.visibility == 'public' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: e050-ghcr-test
+    permissions:
+      packages: read
+    steps:
+      - *checkout
+      - *acl
+      - *crypto
+      - name: Restore by digest and test failure paths on a fresh VM
+        env:
+          E050_PACKAGE_APPROVED: ${{ vars.E050_PACKAGE_APPROVED }}
+          E050_TEST_KEY: ${{ secrets.E050_TEST_KEY }}
+          E050_REGISTRY_TOKEN: ${{ github.token }}
+          E050_PIN: ${{ needs.publish.outputs.pin }}
+          E050_SALT: ${{ needs.publish.outputs.salt }}
+        run: /usr/bin/python3 -E -s -B tools/e050_ghcr_probe.py restore
