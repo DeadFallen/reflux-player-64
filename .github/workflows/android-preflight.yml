@@ -1,0 +1,88 @@
+name: Android ARM64 preflight (macos-26)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: android-preflight-macos-26
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
+    runs-on: macos-26
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Ресурсы и инструменты образа
+        run: |
+          {
+            echo '### macos-26'
+            echo '~~~'
+            echo "Image: ${ImageVersion:-unknown}  SHA: $GITHUB_SHA"
+            sw_vers
+            uname -m
+            sysctl hw.ncpu hw.memsize
+            df -h "$GITHUB_WORKSPACE"
+            git --version
+            python3 --version
+            bash --version | sed -n '1p'
+            zsh --version
+            xcodebuild -version || echo 'Xcode unavailable'
+            java -version 2>&1 || echo 'Java unavailable'
+            dotnet --list-sdks || echo '.NET SDK unavailable'
+            sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+            echo "SDK: $sdk"
+            for part in platforms build-tools ndk; do
+              echo "$part:"
+              ls -1 "$sdk/$part" || echo 'missing'
+            done
+            echo "ANDROID_NDK_HOME: ${ANDROID_NDK_HOME:-unset}"
+            echo "JAVA_HOME: ${JAVA_HOME:-unset}"
+            echo '~~~'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Получить точный коммит SHA-256
+        run: |
+          git init --quiet --object-format=sha256 .
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Проверить исходники и синтаксис скриптов
+        run: |
+          python3 Player/Tools/android_preflight.py --repo-only
+          python3 Player/Tools/test_android_preflight.py
+          echo 'Проверки репозитория и тесты preflight прошли.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Сопоставить образ с требованиями упаковки без сборки
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "Player/Tools")
+          import android_preflight as check
+
+          print("### Совместимость с упаковкой")
+          # Measure free space without guessing the minimum for a full cook.
+          issues = check.runner(0)
+          issues.extend(check.libraries(check.PLAYER / "Build/RefluxLibs", None))
+          ndk = Path.home() / "Library/Android/sdk/ndk" / check.NDK
+          tools = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin"
+          for name in ("aarch64-linux-android29-clang", "aarch64-linux-android29-clang++",
+                       "llvm-objcopy", "llvm-strip"):
+              if not check.executable(tools / name):
+                  issues.append(f"NDK {check.NDK}: missing {name}")
+          if issues:
+              print("\n**Упаковка заблокирована**")
+              for issue in issues:
+                  print(f"- {issue}")
+          print("\nУспех диагностики не подтверждает сборку APK.")
+          PY
