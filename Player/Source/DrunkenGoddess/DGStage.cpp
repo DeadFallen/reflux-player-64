@@ -117,7 +117,13 @@ void ADGSprite::Tick(float Dt)
 	else if (Bob > 0) SetActorLocation(P1 + FVector(0, 0, FMath::Sin(Clock * 2) * Bob));
 	if (SL > 0) { ST += Dt; const float A = FMath::Clamp(ST / SL, 0.f, 1.f); Size = FMath::Lerp(S0, S1, 1 - FMath::Square(1 - A)); SetActorScale3D(FVector(FMath::Max(Size, .001f))); if (A >= 1) SL = 0; }
 	if (OL > 0) { OT += Dt; const float A = FMath::Clamp(OT / OL, 0.f, 1.f); Opacity = FMath::Lerp(O0, O1, A); Look(); if (A >= 1) { OL = 0; if (bDie) { Destroy(); return; } } }
-	if (bFaceCamera) if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) if (PC->PlayerCameraManager) { const FVector D = PC->PlayerCameraManager->GetCameraLocation() - GetActorLocation(); if (bFaceFully) SetActorRotation(FRotationMatrix::MakeFromYZ(D, FVector::UpVector).Rotator()); else SetActorRotation(FRotator(Tilt, FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)) - 90, 0)); }
+	if (bFaceCamera) if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) if (PC->PlayerCameraManager)
+	{
+		const FVector D = PC->PlayerCameraManager->GetCameraLocation() - GetActorLocation();
+		const FRotator Wanted = bFaceFully ? FRotationMatrix::MakeFromYZ(D, FVector::UpVector).Rotator() : FRotator(Tilt, FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)) - 90, 0);
+		// Camera-facing sprites can be stationary for many frames; avoid dirtying the actor transform when orientation is unchanged.
+		if (!GetActorRotation().Equals(Wanted, .01f)) SetActorRotation(Wanted);
+	}
 	if (Frames.Num())
 	{
 		T += Dt * Spd; const float L = Ends.Last(); const bool bEnd = T >= L; if (bEnd && bLoop) T = FMath::Fmod(T, L);
