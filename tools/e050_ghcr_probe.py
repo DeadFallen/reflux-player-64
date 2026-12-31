@@ -125,13 +125,20 @@ class Registry:
         report(f"anonymous_token_http={status} anonymous_object_http={'/'.join(map(str, statuses))}")
 
     def push(self, blobs, manifest, tag):
+        start = self.url("blobs", "uploads/")
         for name, body in blobs.items():
-            _, headers, _ = self.request("POST", self.url("blobs", "uploads/"),
-                                         bearer=self.token, data=b"", expected=(202,), limit=0)
-            upload = urllib.parse.urljoin(HOST, headers.get("Location", ""))
+            _, headers, _ = self.request("POST", start, bearer=self.token, data=b"",
+                                         expected=(202,), limit=0)
+            location = headers.get("Location")
+            require(location, "upload location missing")
+            # An HTTP relative Location is resolved against the upload request URI.
+            upload = urllib.parse.urljoin(start, location)
             parsed = urllib.parse.urlsplit(upload)
-            require(parsed.hostname == "ghcr.io" and parsed.path.startswith(f"/v2/{self.package}/blobs/uploads/"),
-                    "unexpected upload location")
+            require(parsed.scheme == "https" and parsed.hostname == "ghcr.io"
+                    and parsed.username is None and parsed.port in (None, 443),
+                    "upload location outside registry origin")
+            require(parsed.path.startswith(f"/v2/{self.package}/blobs/uploads/"),
+                    "upload location outside fixed package")
             dest = upload + ("&" if parsed.query else "?") + urllib.parse.urlencode({"digest": name})
             self.request("PUT", dest, data=body, bearer=self.token, expected=(201,), limit=0)
         _, headers, _ = self.request("PUT", self.url("manifests", tag), data=manifest,

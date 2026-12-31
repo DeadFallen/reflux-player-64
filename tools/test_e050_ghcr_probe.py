@@ -59,6 +59,32 @@ class ProbeTest(unittest.TestCase):
         with self.assertRaises(probe.ProbeError):
             probe.Registry("unexpected/engine")
 
+    def test_upload_relative_location_uses_request_base(self):
+        registry = probe.Registry(probe.BOOTSTRAP_PACKAGE)
+        name = "sha256:" + "1" * 64
+        manifest = b"fixture"
+        with patch.object(registry, "request", side_effect=[
+            (202, {"Location": "session?state=opaque"}, b""),
+            (201, {}, b""),
+            (201, {"Docker-Content-Digest": probe.digest(manifest)}, b""),
+        ]) as request:
+            registry.push({name: b"chunk"}, manifest, "fixture")
+        url = request.call_args_list[1].args[1]
+        self.assertIn(f"/v2/{probe.BOOTSTRAP_PACKAGE}/blobs/uploads/session?state=opaque&digest=", url)
+
+    def test_upload_unsafe_location_stops_before_blob(self):
+        for headers, reason in (
+            ({}, "missing"),
+            ({"Location": "https://example.invalid/?opaque"}, "outside registry origin"),
+            ({"Location": "/v2/deadfallen/other/blobs/uploads/session"}, "outside fixed package"),
+        ):
+            with self.subTest(reason=reason):
+                registry = probe.Registry(probe.BOOTSTRAP_PACKAGE)
+                with patch.object(registry, "request", return_value=(202, headers, b"")) as request:
+                    with self.assertRaisesRegex(probe.ProbeError, reason):
+                        registry.push({"sha256:" + "1" * 64: b"chunk"}, b"manifest", "fixture")
+                    request.assert_called_once()
+
     def test_bad_zip_crc_fails_even_when_oci_digests_are_valid(self):
         source = bytearray(probe.original())
         source[30 + len("synthetic.bin")] ^= 1
