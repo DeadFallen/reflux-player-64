@@ -511,3 +511,14 @@ Added a low-frequency `camera-tick` aggregate timing line around `UDGDirector::C
 - [ ] Перед отключением Tick проверить все места, где напрямую меняются публичные `Bob`, `bFaceCamera`, `bFaceFully`, а также все вызовы MoveTo/ScaleTo/Fade/Anim; обеспечить повторное включение без пропуска первого кадра.
 
 **Безопасность:** текущий коммит только считает состояния. Не меняет Tick enablement, transforms, материалы, текстуры, анимацию, визуальные эффекты или render scale. Сборка и device capture пока не выполнялись.
+
+
+## E-043 — Skip unchanged camera-facing sprite rotations
+
+- [x] Сохранить исходные формулы camera-facing ориентации.
+- [x] Перед `SetActorRotation()` сравнить текущий и целевой rotator с допуском 0.01 градуса.
+- [ ] Проверить статичную камеру и движение камеры на устройстве.
+- [ ] Проверить bFaceFully, Tilt, движение actor и переходы поиска.
+- [ ] Сопоставить Game/Render/RHI timings и `sprite-tick` с baseline.
+
+**Ограничения:** оптимизация убирает только повторные actor-transform submissions при неизменной ориентации. Она не снижает число draw calls, анимационные обновления, материал/текстурную нагрузку или качество изображения. Build/device verification pending.
