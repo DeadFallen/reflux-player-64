@@ -13,6 +13,8 @@
 
 **Следующий обязательный рубеж:** собрать один согласованный Android ARM64 build, затем снять повторяемые gameplay captures при 100% render scale и сопоставить `speed`, `ui-tick`, `camera-tick`, `media-tick`, `firefly-tick`, `sprite-tick`, `board-tick` и системные MediaCodec/BufferQueue логи. Визуальное качество не снижать.
 
+**E-050:** [План CI Android ARM64](./ANDROID_EGL_AUDIT.md#12-e-050--план-github-actions-для-android-arm64) подготовлен. Следующий шаг по CI — preflight на доверенном Mac. Workflow, готовность runner и APK пока не подтверждены.
+
 **E-048:** Android config/Java integration audit завершён; EGL probes не найдены, текущие renderer CVars не менялись. Следующий шаг — выбрать hook в UE GLES context creation на основном GameActivity runtime.
 
 **E-047:** существующие profiler hooks и ограничения отчёта разобраны по исходникам; это закрывает только source-audit подзадачу. Runtime baseline, percentiles, валидность GPU timing и EGL/GLES device strings остаются неподтверждёнными.
@@ -199,6 +201,7 @@
 Задачи:
 - [ ] Инвентаризировать существующие тестовые проекты и workflow, прежде чем утверждать, что тестов нет.
 - [ ] Добавить недорогой CI для Importer: restore, build, unit tests, форматирование/анализ только затронутых файлов.
+- [x] Исследовать цепочку Android ARM64 и подготовить план GitHub Actions с минимальными зависимостями (E-050).
 - [ ] Добавить дешёвые проверки репозитория и packaging scripts: shell syntax, чистота артефактов, проверка обязательных файлов/настроек.
 - [ ] Не пытаться собирать Unreal APK в GitHub Actions без лицензированной UE-среды и зафиксированного toolchain.
 - [ ] Оценить CodeQL/Dependabot и NuGet vulnerability audit; не добавлять тяжёлые платные сервисы без необходимости.
