@@ -1,0 +1,102 @@
+name: E-050.1 private GHCR fixture (isolated ACL)
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Seed a new synthetic package or verify after owner ACL review
+        type: choice
+        options: [seed, verify]
+        required: true
+      digest:
+        description: Manifest digest from seed (verify only)
+        type: string
+      salt:
+        description: Public fixture salt from seed (verify only)
+        type: string
+
+permissions: {}
+concurrency:
+  group: e050-ghcr-private-fixture
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    if: >-
+      github.repository == 'DeadFallen/reflux-player-64' &&
+      github.event.repository.visibility == 'public' &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'DeadFallen' &&
+      github.triggering_actor == 'DeadFallen' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == '1' && inputs.phase == 'seed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: e050-ghcr-private
+    steps:
+      - &checkout
+        name: Checkout protected main SHA
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+      - &crypto
+        name: Load Ubuntu cryptography package
+        shell: bash
+        run: |
+          if ! /usr/bin/python3 -I -c 'import cryptography'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends python3-cryptography
+          fi
+      - name: Seed only a new synthetic package under the personal account
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.E050_PRIVATE_WRITE_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN"
+          test "$(gh api user --jq .login)" = DeadFallen
+          endpoint=/users/DeadFallen/packages/container/e050-oci-private-fixture
+          if response=$(gh api "$endpoint" 2>&1); then
+            echo '::error::Fixture package already exists. Inspect it before verify.'
+            exit 1
+          fi
+          if [[ "$response" != *'HTTP 404)'* ]]; then
+            echo '::error::Unable to check whether the fixture exists.'
+            exit 1
+          fi
+          unset response
+          E050_REGISTRY_USER=DeadFallen E050_REGISTRY_TOKEN="$GH_TOKEN" \
+            /usr/bin/python3 -E -s -B tools/e050_ghcr_probe.py private-seed
+          gh api "$endpoint" | jq -e '(.visibility == "private") and (.repository == null)' >/dev/null
+          echo '::notice::package_visibility=private no_source_repository_reported=true acl_review=pending'
+
+  restore:
+    if: >-
+      github.repository == 'DeadFallen/reflux-player-64' &&
+      github.event.repository.visibility == 'public' &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'DeadFallen' &&
+      github.triggering_actor == 'DeadFallen' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == '1' && inputs.phase == 'verify'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: e050-ghcr-private
+    permissions:
+      packages: read
+    steps:
+      - *checkout
+      - *crypto
+      - name: Verify private visibility and restore with the read-only credential
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.E050_PRIVATE_READ_TOKEN }}
+          E050_SOURCE_REPO_TOKEN: ${{ github.token }}
+          E050_PRIVATE_ACL_VERIFIED: ${{ vars.E050_PRIVATE_ACL_VERIFIED }}
+          E050_PIN: ${{ inputs.digest }}
+          E050_SALT: ${{ inputs.salt }}
+        run: |
+          test -n "$GH_TOKEN"
+          test "$E050_PRIVATE_ACL_VERIFIED" = deadfallen/e050-oci-private-fixture
+          gh api /users/DeadFallen/packages/container/e050-oci-private-fixture |
+            jq -e '(.visibility == "private") and (.repository == null)' >/dev/null
+          registry_user=$(gh api user --jq .login)
+          E050_REGISTRY_USER="$registry_user" E050_REGISTRY_TOKEN="$GH_TOKEN" \
+            /usr/bin/python3 -E -s -B tools/e050_ghcr_probe.py private-restore

@@ -20,6 +20,7 @@ from e050_oci_model import IndexedWindow, InvalidTag, OCI, PART, Trace, Window, 
 
 PACKAGE = "deadfallen/e050-oci-fixture"
 BOOTSTRAP_PACKAGE = "deadfallen/e050-oci-bootstrap-fixture"
+PRIVATE_PACKAGE = "deadfallen/e050-oci-private-fixture"
 BOOTSTRAP_KEY = hashlib.sha256(b"E-050.1 public synthetic fixture key v1").digest()
 HOST = "https://ghcr.io"
 CDN = "pkg-containers.githubusercontent.com"
@@ -52,7 +53,7 @@ def report(message):
 
 class Registry:
     def __init__(self, package=PACKAGE):
-        require(package in {PACKAGE, BOOTSTRAP_PACKAGE}, "unexpected test package")
+        require(package in {PACKAGE, BOOTSTRAP_PACKAGE, PRIVATE_PACKAGE}, "unexpected test package")
         self.package = package
         self.opener = urllib.request.build_opener(NoRedirect())
         self.in_bytes = self.out_bytes = self.requests = 0
@@ -104,6 +105,7 @@ class Registry:
         status, _, body = self.request("GET", HOST + "/token?" + query, basic=basic,
                                        limit=16384, expected=expected)
         token = json.loads(body)["token"] if status == 200 else None
+        require(status != 200 or isinstance(token, str) and bool(token), "registry token missing")
         return status, token
 
     def url(self, kind, name):
@@ -114,15 +116,22 @@ class Registry:
         return self.request("GET", self.url(kind, name), bearer=self.token,
                             limit=1024**2, cut=cut, redirect=(kind == "blobs"))[2]
 
+    def denied_objects(self, pin, blob, bearer):
+        return [self.request("GET", self.url(kind, name), bearer=bearer,
+                             expected=DENIED, limit=0)[0]
+                for kind, name in (("manifests", pin), ("blobs", blob))]
+
     def check_private(self, pin, blob):
         status, token = self.authorize("pull", anonymous=True)
-        statuses = []
-        for bearer in [None, token] if token else [None]:
-            for kind, name in (("manifests", pin), ("blobs", blob)):
-                result, _, _ = self.request("GET", self.url(kind, name), bearer=bearer,
-                                             expected=DENIED, limit=0)
-                statuses.append(result)
+        statuses = self.denied_objects(pin, blob, None)
+        if token:
+            statuses.extend(self.denied_objects(pin, blob, token))
         report(f"anonymous_token_http={status} anonymous_object_http={'/'.join(map(str, statuses))}")
+
+    def check_repository_denied(self, pin, blob, basic):
+        status, token = self.authorize("pull", basic=basic, anonymous=True)
+        statuses = self.denied_objects(pin, blob, token) if token else []
+        report(f"source_repo_token_http={status} source_repo_object_http={'/'.join(map(str, statuses)) or 'not_issued'}")
 
     def push(self, blobs, manifest, tag):
         start = self.url("blobs", "uploads/")
@@ -276,25 +285,33 @@ def verify_access(registry, pin, first, *, bootstrap):
         registry.check_private(pin, first)
 
 
+def basic_auth(token, login):
+    require(token and login, "missing registry credentials")
+    return base64.b64encode((login + ":" + token).encode()).decode("ascii")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("publish", "restore", "bootstrap-publish", "bootstrap-restore"))
+    parser.add_argument("mode", choices=("publish", "restore", "bootstrap-publish", "bootstrap-restore",
+                                         "private-seed", "private-restore"))
     mode = parser.parse_args().mode
     bootstrap = mode.startswith("bootstrap-")
+    private = mode.startswith("private-")
     start = time.monotonic()
-    registry = Registry(BOOTSTRAP_PACKAGE if bootstrap else PACKAGE)
+    package = PRIVATE_PACKAGE if private else BOOTSTRAP_PACKAGE if bootstrap else PACKAGE
+    registry = Registry(package)
     try:
-        if bootstrap:
+        if bootstrap or private:
             master = BOOTSTRAP_KEY
         else:
             require(os.environ.get("E050_PACKAGE_APPROVED") == PACKAGE, "owner package ACL attestation missing")
             master = bytes.fromhex(os.environ.pop("E050_TEST_KEY", ""))
             require(len(master) == 32, "test key must contain 32 random bytes")
         token = os.environ.pop("E050_REGISTRY_TOKEN", "")
-        require(token, "missing job token")
-        basic = base64.b64encode((os.environ["GITHUB_ACTOR"] + ":" + token).encode()).decode("ascii")
+        login = os.environ.get("E050_REGISTRY_USER") if private else os.environ.get("GITHUB_ACTOR")
+        basic = basic_auth(token, login)
         source = original()
-        if mode in {"publish", "bootstrap-publish"}:
+        if mode in {"publish", "bootstrap-publish", "private-seed"}:
             salt = os.urandom(32)
             blobs, manifest = image(source, *keys(master, salt))
             pin = digest(manifest)
@@ -304,6 +321,8 @@ def main():
             registry.push(blobs, manifest, tag)
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print(f"pin={pin}\nsalt={salt.hex()}", file=out)
+            if private:
+                report(f"fixture_salt={salt.hex()}")
             report(f"published={pin} image_bytes={sum(map(len, blobs.values())) + len(manifest)}")
         else:
             salt = bytes.fromhex(os.environ["E050_SALT"])
@@ -315,6 +334,10 @@ def main():
             first = json.loads(manifest)["layers"][0]["digest"]
             require(re.fullmatch(r"sha256:[0-9a-f]{64}", first), "malformed blob digest")
             verify_access(registry, pin, first, bootstrap=bootstrap)
+            if private:
+                source_basic = basic_auth(os.environ.pop("E050_SOURCE_REPO_TOKEN", ""),
+                                          os.environ.get("GITHUB_ACTOR"))
+                registry.check_repository_denied(pin, first, source_basic)
             recovery(lambda name: registry.get("blobs", name), manifest, pin, *keys(master, salt),
                      source, lambda name: registry.get("blobs", name, cut=64))
     except ProbeError as error:

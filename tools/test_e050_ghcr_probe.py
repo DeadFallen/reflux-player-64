@@ -146,6 +146,24 @@ class ProbeTest(unittest.TestCase):
         with self.assertRaises(probe.ProbeError):
             probe.verify_access(probe.Registry(probe.PACKAGE), "pin", "blob", bootstrap=True)
 
+    def test_private_package_rejects_source_repository_pull_grant(self):
+        registry = probe.Registry(probe.PRIVATE_PACKAGE)
+        self.assertIn("/deadfallen/e050-oci-private-fixture/", registry.url("manifests", "fixture"))
+        with patch.object(registry, "authorize", return_value=(200, "source-token")), \
+                patch.object(registry.opener, "open", return_value=Response(200)), \
+                self.assertRaisesRegex(probe.ProbeError, "HTTP 200"):
+            registry.check_repository_denied("sha256:" + "1" * 64, "sha256:" + "2" * 64, "basic")
+
+    def test_private_package_accepts_denied_source_repository_pull(self):
+        registry = probe.Registry(probe.PRIVATE_PACKAGE)
+        with patch.object(registry, "authorize", return_value=(200, "source-token")), \
+                patch.object(registry.opener, "open", side_effect=[Response(401), Response(403)]) as get, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            registry.check_repository_denied("sha256:" + "1" * 64, "sha256:" + "2" * 64, "basic")
+        self.assertEqual(get.call_count, 2)
+        self.assertIn("source_repo_object_http=401/403", out.getvalue())
+        self.assertNotIn("source-token", out.getvalue())
+
     def test_public_response_is_rejected_without_fetching_body(self):
         reg = probe.Registry()
         response = Response(200, body=b"unexpected public data")
