@@ -15,6 +15,8 @@
 
 **E-050:** [План CI Android ARM64](./ANDROID_EGL_AUDIT.md#12-e-050--план-github-actions-для-android-arm64) подготовлен. Следующий шаг по CI — preflight на доверенном Mac. Workflow, готовность runner и APK пока не подтверждены.
 
+**E-049:** [Протокол P0 и запрос FrameTimeline](./ANDROID_EGL_AUDIT.md#11-e-049--воспроизводимый-baseline-по-frametimeline) подготовлены. Проверена математика на SQLite. Проверка Perfetto и замеры на телефоне открыты.
+
 **E-048:** Android config/Java integration audit завершён; EGL probes не найдены, текущие renderer CVars не менялись. Следующий шаг — выбрать hook в UE GLES context creation на основном GameActivity runtime.
 
 **E-047:** существующие profiler hooks и ограничения отчёта разобраны по исходникам; это закрывает только source-audit подзадачу. Runtime baseline, percentiles, валидность GPU timing и EGL/GLES device strings остаются неподтверждёнными.
@@ -77,7 +79,7 @@
 - [ ] Зафиксировать EGL/GLES renderer, vendor, version, extensions и фактический формат поверхности на целевом устройстве.
   - [x] Проверить AndroidEngine.ini, DeviceProfiles и проектные Android Java sources на существующие EGL/GLES/surface hooks (E-048); подтверждено, что текущего project-side capture нет.
 - [x] По исходникам инвентаризировать существующие runtime profiling hooks и доступные report/export entry points (E-047; см. аудит, раздел 9).
-- [ ] Определить повторяемые тестовые сцены и сценарии: холодный запуск, вход в комнату, диалог/Femme, воспроизведение видео, смена сцен, сворачивание/возврат, длительный прогон.
+- [x] Определить повторяемые тестовые сцены и сценарии: холодный запуск, вход в комнату, диалог/Femme, воспроизведение видео, смена сцен, сворачивание/возврат, длительный прогон.
 - [ ] Снять baseline: FPS и frame-time p50/p95/p99, Game/Render/RHI thread, GPU time (если доступен), RSS/PSS, память после загрузки и после переходов, shader compile/warm-up, время загрузки.
 - [ ] Сохранить минимальные логи и результаты в документации без игровых файлов и приватных данных.
 - [ ] Разделить проблемы, воспроизводимые на GLES, проблемы общего игрового кода и проблемы конкретного устройства/драйвера.
