@@ -545,3 +545,15 @@ No rendering quality, textures, shaders, shadows, render scale or animation cade
 - [ ] Compare visual output and Game/Render/RHI timings against the same match baseline.
 
 No visual-quality or render-setting changes. Runtime benefit remains unmeasured.
+
+### E-046 — Measure ADGBoard Tick CPU cost and hidden workload
+
+- [x] Add aggregate `board-tick` CPU timing, average/peak duration and sample count.
+- [x] Record hidden-call percentage, average active bubbles and board-part count.
+- [x] Keep all board, eye, liquid, bubble, sound and visual behavior unchanged.
+- [ ] Build Android ARM64 and verify compiler compatibility.
+- [ ] Capture visible-match and hidden-state windows alongside `speed`.
+- [ ] Validate board reveal, hide, flip, tilt, glow and shake transitions.
+- [ ] Consider skipping only proven redundant hidden-state work if the measured cost is material.
+
+**Safety:** This is diagnostic instrumentation, not a performance optimization. It does not change rendering quality, render scale, update cadence or gameplay behavior. Runtime cost and FPS impact remain unmeasured.
