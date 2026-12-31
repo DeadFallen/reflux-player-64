@@ -737,3 +737,15 @@ During the match, `UDGDirector::NumberSway()` advanced the sway phase and submit
 When `GlassLook()` makes a number visible, it immediately applies the current sway pose after its scale is set. This avoids a stale first visible frame while preserving continuous sway phase. Visible numbers retain the original per-frame motion and scale-dependent offset. No material, animation, shadow, texture, render-scale or quality setting changed.
 
 Validate hidden-to-visible transitions, taken/removed glasses, labels/events, hot-number scaling and repeated rounds. No FPS gain is claimed before device A/B. The change only removes transform submissions for currently invisible actors; it does not reduce visible glass animation work.
+
+## E-046. Aggregate ADGBoard tick cost and hidden-state workload (2026-12-31)
+
+**Finding:** `ADGBoard::Tick()` continues to update the board transform, separate board-part actors, eye/halo state, both liquid simulations and bubble components while the board is hidden. Hidden-state handling already snaps the liquid simulation and clears bubbles, but the full per-frame path still runs. This is a plausible source of avoidable Game Thread and render-state submissions outside visible gameplay; its actual cost is not known.
+
+**Change:** Added a low-frequency `board-tick` aggregate record around the existing Tick body. It reports average and peak CPU wall time, percentage of calls made while hidden, average active bubble count, average board-part count, sample count and window duration. The record is emitted about every ten seconds through `DGCrumb`; no per-frame logging was added.
+
+**Invariants:** No board movement, eye/halo animation, liquid simulation, bubble lifecycle, material parameters, actor visibility, sound, render quality or update cadence was changed. The instrumentation only reads counters already owned by the board and times the existing Tick body.
+
+**Limitations:** CPU wall time is not GPU cost. Average bubbles and parts are workload indicators, not direct draw-call or render-thread measurements. Hidden calls include the work needed to maintain hidden-state transitions; do not skip the hidden path until captures prove it is costly and the reveal/tilt/glow/shake lifecycle can be preserved.
+
+**Validation:** Source update committed and refetched. No Unreal/Android build or device capture has been run; no FPS gain is claimed. Next, capture `board-tick` together with `speed` during visible match, hidden menus/search and board show/hide transitions. Only consider an early-out or reduced hidden updates if measured cost is material and state continuity is demonstrated.
