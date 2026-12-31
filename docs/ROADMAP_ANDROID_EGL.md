@@ -13,6 +13,8 @@
 
 **Следующий обязательный рубеж:** собрать один согласованный Android ARM64 build, затем снять повторяемые gameplay captures при 100% render scale и сопоставить `speed`, `ui-tick`, `camera-tick`, `media-tick`, `firefly-tick`, `sprite-tick`, `board-tick` и системные MediaCodec/BufferQueue логи. Визуальное качество не снижать.
 
+**E-048:** Android config/Java integration audit завершён; EGL probes не найдены, текущие renderer CVars не менялись. Следующий шаг — выбрать hook в UE GLES context creation на основном GameActivity runtime.
+
 **E-047:** существующие profiler hooks и ограничения отчёта разобраны по исходникам; это закрывает только source-audit подзадачу. Runtime baseline, percentiles, валидность GPU timing и EGL/GLES device strings остаются неподтверждёнными.
 ## Цель
 
@@ -71,6 +73,7 @@
   - [x] Зафиксированы объявленные проектом параметры: UE 5.8; NDK 27.2.12479018; Java 21; Android min SDK 29 / target SDK 36; ARM64 включён, x86_64 выключен; ES 3.1 и Vulkan включены; ASTC; данные упаковываются внутрь APK; package name `com.refluxplayer.app`.
   - [ ] Подтвердить фактически установленные SDK/build-tools и точные версии Java/NDK/UE на машине, которой собран тестируемый APK; приложить build log/metadata.
 - [ ] Зафиксировать EGL/GLES renderer, vendor, version, extensions и фактический формат поверхности на целевом устройстве.
+  - [x] Проверить AndroidEngine.ini, DeviceProfiles и проектные Android Java sources на существующие EGL/GLES/surface hooks (E-048); подтверждено, что текущего project-side capture нет.
 - [x] По исходникам инвентаризировать существующие runtime profiling hooks и доступные report/export entry points (E-047; см. аудит, раздел 9).
 - [ ] Определить повторяемые тестовые сцены и сценарии: холодный запуск, вход в комнату, диалог/Femme, воспроизведение видео, смена сцен, сворачивание/возврат, длительный прогон.
 - [ ] Снять baseline: FPS и frame-time p50/p95/p99, Game/Render/RHI thread, GPU time (если доступен), RSS/PSS, память после загрузки и после переходов, shader compile/warm-up, время загрузки.
