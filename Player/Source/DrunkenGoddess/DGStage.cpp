@@ -41,7 +41,7 @@ void ADGSprite::Plane(int32 I, UTexture2D* Tx, float X, float H, float Aspect)
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetupAttachment(RootComponent); C->RegisterComponent();
 		C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"))); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false);
 		UMaterialInstanceDynamic* M = FDGAssets::Dyn(FDGAssets::Mat(TEXT("/Game/DG/Materials/M_DG_SpriteSoft.M_DG_SpriteSoft")), this);
-		C->SetMaterial(0, M); C->SetTranslucentSortPriority(Sort); C->SetRenderCustomDepth(true); C->SetCustomDepthStencilValue(Sort >= 18 && Sort <= 24 ? 4 : 2); /* glasses, bottles and their labels: BP_Glass, BP_Drink */ Planes.Add(C); Mats.Add(M);
+		C->SetMaterial(0, M); C->SetTranslucentSortPriority(Sort); C->SetRenderCustomDepth(true); C->SetCustomDepthStencilValue(Sort >= 18 && Sort <= 24 ? 4 : 2); /* glasses, bottles and their labels: BP_Glass, BP_Drink */ Planes.Add(C); Mats.Add(M); bLookCached = false;
 	}
 	Planes[I]->SetRelativeLocationAndRotation(FVector(X, 0, 0), FRotator(0, 0, 90)); Planes[I]->SetRelativeScale3D(FVector(H * Aspect / 100, H / 100, 1)); Planes[I]->SetVisibility(Tx != nullptr);
 	if (Tx) Mats[I]->SetTextureParameterValue(TEXT("Base"), Tx);
@@ -55,9 +55,16 @@ void ADGSprite::Solid()
 		UMaterialInstanceDynamic* M = FDGAssets::Dyn(FDGAssets::Mat(TEXT("/Game/DG/Materials/M_DG_Sprite.M_DG_Sprite")), this); if (!M) continue;
 		M->SetTextureParameterValue(TEXT("Base"), Tx); Planes[I]->SetMaterial(0, M); Mats[I] = M;
 	}
+	bLookCached = false;
 	Look();
 }
-void ADGSprite::Look() { for (auto& M : Mats) M->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Color.R, Color.G, Color.B, Color.A * Opacity)); }
+void ADGSprite::Look()
+{
+	const FLinearColor Wanted(Color.R, Color.G, Color.B, Color.A * Opacity);
+	if (bLookCached && LastLookColor == Wanted) return;
+	for (auto& M : Mats) if (M) M->SetVectorParameterValue(TEXT("Tint"), Wanted);
+	LastLookColor = Wanted; bLookCached = true;
+}
 void ADGSprite::Picture(const FString& A, float H) { Picture(Cast<UTexture2D>(FDGData::Asset(A)), H); }
 void ADGSprite::Picture(UTexture2D* Tx, float H) { Frames.Reset(); Ends.Reset(); for (int32 I = 1; I < Planes.Num(); ++I) Planes[I]->SetVisibility(false); Plane(0, Tx, 0, H, Shape(Tx)); Look(); }
 void ADGSprite::Anim(const FString& N, float H, bool bL, bool bV, TFunction<void()> Done, float Speed)
@@ -90,7 +97,7 @@ void ADGSprite::Label(const FText& Say, bool bFocus)
 void ADGSprite::Effect(const FString& A, float W, float H, float Seed)
 {
 	Plane(0, UTexture2D::CreateTransient(1, 1), 0, H, W / FMath::Max(H, 1.f)); UMaterialInterface* Mt = Cast<UMaterialInterface>(FDGData::Asset(A)); if (!Mt) { Planes[0]->SetVisibility(false); return; }
-	Mats[0] = FDGAssets::Dyn(Mt, this); Mats[0]->SetScalarParameterValue(TEXT("Seed"), Seed); Planes[0]->SetMaterial(0, Mats[0]); Planes[0]->SetRenderCustomDepth(false); Look();
+	Mats[0] = FDGAssets::Dyn(Mt, this); Mats[0]->SetScalarParameterValue(TEXT("Seed"), Seed); Planes[0]->SetMaterial(0, Mats[0]); Planes[0]->SetRenderCustomDepth(false); bLookCached = false; Look();
 }
 void ADGSprite::Tint(const FLinearColor& C) { Color = C; Look(); }
 void ADGSprite::MoveTo(const FVector& P, float S) { P0 = GetActorLocation(); P1 = P; PT = 0; PL = S; if (S <= 0) SetActorLocation(P); }
