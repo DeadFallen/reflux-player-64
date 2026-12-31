@@ -1,4 +1,5 @@
 #include "DGMatchUI.h"
+#include "DGCrumb.h"
 #include "DGAssets.h"
 #include "Rendering/DrawElements.h"
 #include "Engine/Texture2D.h"
@@ -591,6 +592,7 @@ void ADGBoard::Bubbles(int32 I, float Dt, float Tall, const FQuat& Q, const FVec
 }
 void ADGBoard::Tick(float Dt)
 {
+	const double BoardTickStart = FPlatformTime::Seconds();
 	Super::Tick(Dt);
 	if (!Parts.Num())
 	{
@@ -619,4 +621,22 @@ void ADGBoard::Tick(float Dt)
 		if (!Mat[I]) continue; const FVector Nl = LQ.UnrotateVector(FVector(-Tube[I].S.X, -Tube[I].S.Y, 1).GetSafeNormal()); const double K = Low / FMath::Max(Nl.Z, .3);
 		Mat[I]->SetScalarParameterValue(TEXT("Surf"), Tall); Mat[I]->SetScalarParameterValue(TEXT("Wave"), FMath::Lerp(.04f, .14f, FMath::Max(Tube[I].Restless, Tube[I].Turned))); Mat[I]->SetScalarParameterValue(TEXT("SlopeX"), -Nl.X / FMath::Max(Nl.Z, .3)); Mat[I]->SetScalarParameterValue(TEXT("SlopeY"), -Nl.Y / FMath::Max(Nl.Z, .3)); Bubbles(I, Dt, IsHidden() ? 0 : Tall, LQ, FVector(-Nl.X * K, -Nl.Y * K, 0));
 	}
+	// Aggregate board CPU cost and hidden-state workload; no per-frame logging.
+	static double BoardWindowStart = FPlatformTime::Seconds();
+	static double BoardTotalMs = 0, BoardPeakMs = 0;
+	static uint64 BoardCalls = 0, BoardHiddenCalls = 0, BoardBubbleTotal = 0, BoardPartTotal = 0;
+	const double BoardElapsedMs = (FPlatformTime::Seconds() - BoardTickStart) * 1000.0;
+	BoardTotalMs += BoardElapsedMs; BoardPeakMs = FMath::Max(BoardPeakMs, BoardElapsedMs);
+	++BoardCalls; BoardHiddenCalls += IsHidden(); BoardBubbleTotal += Bub[0].Num() + Bub[1].Num(); BoardPartTotal += Parts.Num();
+	const double BoardNow = FPlatformTime::Seconds();
+	if (BoardNow - BoardWindowStart >= 10.0)
+	{
+		const double N = FMath::Max<double>(1.0, static_cast<double>(BoardCalls));
+		DGCrumb(FString::Printf(TEXT("board-tick: avg %.1f us peak %.3f ms; hidden %.1f%%; avg bubbles %.2f parts %.2f; calls %llu; window %.1f s"),
+			1000.0 * BoardTotalMs / N, BoardPeakMs, 100.0 * BoardHiddenCalls / N,
+			BoardBubbleTotal / N, BoardPartTotal / N, static_cast<unsigned long long>(BoardCalls), BoardNow - BoardWindowStart));
+		BoardWindowStart = BoardNow; BoardTotalMs = BoardPeakMs = 0;
+		BoardCalls = BoardHiddenCalls = BoardBubbleTotal = BoardPartTotal = 0;
+	}
+
 }
