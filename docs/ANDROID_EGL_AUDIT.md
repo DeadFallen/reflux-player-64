@@ -749,3 +749,33 @@ Validate hidden-to-visible transitions, taken/removed glasses, labels/events, ho
 **Limitations:** CPU wall time is not GPU cost. Average bubbles and parts are workload indicators, not direct draw-call or render-thread measurements. Hidden calls include the work needed to maintain hidden-state transitions; do not skip the hidden path until captures prove it is costly and the reveal/tilt/glow/shake lifecycle can be preserved.
 
 **Validation:** Source update committed and refetched. No Unreal/Android build or device capture has been run; no FPS gain is claimed. Next, capture `board-tick` together with `speed` during visible match, hidden menus/search and board show/hide transitions. Only consider an early-out or reduced hidden updates if measured cost is material and state continuity is demonstrated.
+
+
+## 9. E-047 — инвентаризация существующих runtime profiling hooks (2026-12-31)
+
+**Статус:** исходниковый аудит выполнен; runtime capture и расширение метрик не выполнялись.
+
+### Найденный действующий путь
+
+- `DGCrumb.cpp` подписан на `FCoreDelegates::OnEndFrame`. Для кадров с `0 < FApp::GetDeltaTime() < 1` агрегируются delta time, Game Thread (`GGameThreadTime`), Render Thread (`GRenderThreadTime`), RHI Thread (`GRHIThreadTime`) и `RHIGetGPUFrameCycles(0)`.
+- Периодический ticker раз в 10 секунд пишет `speed` и `memory`. Кнопка test menu → Report → Save a report now вызывает `DGReportNow()`, пишет текущие агрегаты и просит Android Activity экспортировать `Downloads/RefluxPlayer-report.txt`.
+- `PerfSay()` выдаёт средний FPS за окно, максимальный frame delta, процент кадров медленнее 25 FPS, средние Game/Render/RHI/GPU ms, текущее значение `r.ScreenPercentage` и размер viewport.
+- `Memory()` выдаёт Unreal `FPlatformMemoryStats`: UsedPhysical, PeakUsedPhysical, AvailablePhysical, TotalPhysical и статистику картинок FDGAssets. Это не RSS/PSS и не per-process Android memory breakdown.
+- Отдельные агрегаты `ui-tick`, `camera-tick`, `media-tick`, `firefly-tick`, `sprite-tick` и `board-tick` уже добавлены в соответствующие исходники в E-032/E-039–E-046. Их временные окна нужно сопоставлять с тем же `speed` окном, учитывая границы/порядок сброса агрегаторов.
+
+### Ограничения, важные для baseline
+
+1. Текущий `speed` не считает p50/p95/p99: хранятся сумма delta, максимум и число кадров выше 40 ms. Для целевого критерия p95/p99 потребуется расширение профайлера или внешний Perfetto/AGI capture.
+2. GPU time складывается без отдельного счётчика доступности. Нулевой `RHIGetGPUFrameCycles(0)` входит в среднее как ноль; поэтому среднее `chip` может быть занижено и не доказывает нулевую GPU-нагрузку. Нужно отдельно учитывать число валидных GPU samples и не смешивать unavailable с нулевой длительностью.
+3. Game/Render/RHI/GPU значения — агрегированные средние за окно; они не дают распределение frame-time и не заменяют трассу очередей/синхронизации.
+4. `DGReportNow()` вызывает `PerfSay()`, который сбрасывает накопитель `GPerf`. Снимать отдельный report в конце каждого 30-секундного окна; не нажимать кнопку внутри окна, которое нужно сохранить целиком.
+5. В исходниках нет доказательства фактических EGL vendor/renderer/version/extensions или EGL surface config на устройстве. Строка `GDynamicRHI->GetName()` и adapter/driver fields описывают RHI/адаптер, но сами по себе не заменяют `glGetString()` / `eglQueryString()` и surface attributes.
+6. Значение `r.ScreenPercentage` в отчёте читается из CVar, а размер viewport — из GameViewport. Это не подтверждает физический размер EGL surface и не доказывает фактический размер внутренних render targets.
+
+### Порядок применения Android render config
+
+Исходники подтверждают, что `DefaultEngine.ini` содержит общие Renderer/AndroidRuntimeSettings, а `Android/AndroidEngine.ini` содержит Android-specific overrides, включая `r.ScreenPercentage=100`, deferred shading, HDR, CustomDepth и GPUScene upload. Точный итоговый config после Unreal config hierarchy/command line/device profile не записывается текущим report; runtime CVar dump необходим. Не выводить фактическое значение только из одного ini-файла.
+
+### Вывод и следующий шаг
+
+Существующий sampler достаточен для первого грубого сравнения FPS и средних потоковых времён; второй per-frame sampler сейчас не нужен. Следующий безопасный шаг — получить один report с целевого Redmi 14C в GLES и внешний/Android system trace для EGL/GLES strings, RSS/PSS, MediaCodec и BufferQueue. Затем решить, расширять ли sampler percentile/GPU-valid counters, не добавляя постоянный per-frame logging.
