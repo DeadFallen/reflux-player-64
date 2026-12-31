@@ -13,7 +13,7 @@
 
 **Следующий обязательный рубеж:** собрать один согласованный Android ARM64 build, затем снять повторяемые gameplay captures при 100% render scale и сопоставить `speed`, `ui-tick`, `camera-tick`, `media-tick`, `firefly-tick`, `sprite-tick`, `board-tick` и системные MediaCodec/BufferQueue логи. Визуальное качество не снижать.
 
-**E-050:** [План CI Android ARM64](./ANDROID_EGL_AUDIT.md#12-e-050--план-github-actions-для-android-arm64) подготовлен. Автономный preflight проверен на Linux и фикстурах. Ручной workflow опубликован, [запуск на macos-26](https://github.com/DeadFallen/reflux-player-64/actions/runs/52948033206) принят GitHub. UE 5.8 и NDK 27.2 в образе не подтверждены, APK не собран.
+**E-050:** [Диагностика Ubuntu](https://github.com/DeadFallen/reflux-player-64/actions/runs/52956660008) прошла. [Аудит Linux](./ANDROID_EGL_AUDIT.md#e-050--бесплатный-ubuntu-2404-для-apk-arm64-astc) фиксирует ограничения. macos-26 не выделен GitHub. Требуются численные замеры из Summary Ubuntu и подтверждение готового UE 5.8 с Android. APK не собирался.
 
 **E-049:** [Протокол P0 и запрос FrameTimeline](./ANDROID_EGL_AUDIT.md#11-e-049--воспроизводимый-baseline-по-frametimeline) подготовлены. Проверена математика на SQLite. Проверка Perfetto и замеры на телефоне открыты.
 
@@ -206,6 +206,10 @@
 - [x] Исследовать цепочку Android ARM64 и подготовить план GitHub Actions с минимальными зависимостями (E-050).
 - [x] Реализовать автономный preflight и оценить стандартный GitHub-hosted Mac по манифесту образа (E-050).
 - [x] Опубликовать ручной workflow и отправить запрос на диагностику macos-26 (E-050).
+- [x] Выполнить один диагностический workflow Ubuntu с очисткой и проверкой SHA-256 без компиляции.
+- [x] Оценить перенос скриптов и раздельное кэширование Android ARM64 библиотек на Linux.
+- [ ] Зафиксировать числа из Summary Ubuntu и сопоставить с пиковым бюджетом упаковки.
+- [ ] Подтвердить доступность лицензированного Linux Installed Build UE 5.8 с Android ARM64 ASTC.
 - [ ] Проверить preflight на реальном runner и зафиксировать доступные инструменты и свободное место.
 - [ ] Добавить дешёвые проверки репозитория и packaging scripts: shell syntax, чистота артефактов, проверка обязательных файлов/настроек.
 - [ ] Не пытаться собирать Unreal APK в GitHub Actions без лицензированной UE-среды и зафиксированного toolchain.

@@ -1084,3 +1084,99 @@ GitHub зарегистрировал workflow и принял
 Это ожидание инфраструктуры до старта job. Повторный запуск не нужен.
 Следующий шаг — сверить Summary этого же запуска с требованиями E-050
 и зафиксировать реальные показатели после назначения runner.
+
+### E-050 — бесплатный Ubuntu 24.04 для APK ARM64 ASTC
+
+**Итог.** Бесплатная диагностика подтверждена. Полная упаковка Reflux Player
+пока заблокирована отсутствием проверенного бинарного UE 5.8 для Linux с
+Android и неизвестным пиковым расходом диска. Предыдущий [macOS run](https://github.com/DeadFallen/reflux-player-64/actions/runs/52948033206)
+завершился без назначения машины из-за дефицита hosted runner. Это не ошибка
+скриптов проекта.
+
+**1. Контейнер Epic.** Кандидат — `ghcr.io/epicgames/unreal-engine:dev-slim-5.8`.
+Для [манифеста](https://ghcr.io/v2/epicgames/unreal-engine/manifests/dev-slim-5.8)
+получен HTTP 401. API списка версий требует read:packages, доступ к
+EpicGames/UnrealEngine через текущую привязку вернул 404. Страницы Epic
+блокировались сетевой политикой облака. Существование именно этого тега,
+digest, размер и содержимое не подтверждены. Нужен уже разрешённый доступ
+лицензированного пользователя к Epic и GHCR. Права не расширялись.
+При наличии доступа сначала запросить только manifest для linux/amd64 и
+конфигурацию, проверить точный тег и digest. Сумма размеров сжатых слоёв
+не даёт размера после распаковки. См. [Epic Containers Quick Start](https://dev.epicgames.com/documentation/en-us/unreal-engine/containers-quick-start-for-unreal-engine).
+
+**2. Android target.** Linux/amd64 указывает архитектуру хоста. Суффикс slim
+не гарантирует Android. Для сравнения, [сторонний шаблон ue4-docker](https://github.com/adamrehn/ue4-docker/blob/7f1eccc538b39097f1f196609642cf640d87226e/src/ue4docker/dockerfiles/ue4-minimal/linux/Dockerfile#L33-L37)
+выбирает HostPlatformOnly=true. Это не доказательство состава образа Epic.
+До загрузки запросить у поставщика список компонентов/параметры BuildGraph.
+В уже установленной копии проверить InstalledPlatformInfo, модули
+AndroidTargetPlatform и Android_ASTC для Linux Editor, Android ARM64
+библиотеки и receipts для выбранной конфигурации, UBT/UAT, Linux UnrealPak,
+ShaderCompileWorker, поддержку GLES/Vulkan и Electra. Отдельно проверить
+SDK через Turnkey VerifySdk без UpdateIfNeeded. Установка NDK не добавляет
+отсутствующие модули движка. Окончательная проверка — cook и упаковка
+приложения отдельным разрешённым запуском.
+
+**3. Минимальный Installed Build.** Искать готовую лицензированную сборку
+Linux x86_64 с Android у Epic или доверенного поставщика внутри команды.
+Проверенного бесплатного источника такого бинарного набора пока нет.
+Ориентиры для проверки уже готового набора по [Installed Build Reference](https://dev.epicgames.com/documentation/en-us/unreal-engine/installed-build-reference-guide-for-unreal-engine)
+— WithAndroid=true, HostPlatformOnly=false, поддержка Linux host, без
+посторонних целей и заранее созданного DDC. Сверить параметры с XML
+конкретной версии. Исключение DDC увеличит расход при первом cook.
+BuildGraph сам не является каналом скачивания готовой сборки. Изготовление
+из исходников исключено. Не публиковать UE и его слои в открытых артефактах
+или кэшах. Стоимость и условия приватной доставки также требуют проверки.
+
+**4. Реальный запуск.** [Workflow](../.github/workflows/ubuntu-android-probe.yml)
+в [7b78598](https://github.com/DeadFallen/reflux-player-64/commit/7b7859897256af2b34fb333a78c721a7a38b08d7a1a818fee651131db9328b22)
+прошёл локальную проверку YAML и bash -n. Один [запуск 52956660008](https://github.com/DeadFallen/reflux-player-64/actions/runs/52956660008)
+на стандартном бесплатном ubuntu-24.04 публичного репозитория успешен.
+[Задание measure](https://github.com/DeadFallen/reflux-player-64/actions/runs/52956660008/job/163959254179)
+выполнялось 11:30:20–11:30:30 UTC 31.12.2026. Сработали замеры, затем
+получение и сверка SHA-256 без исполнения кода проекта. До checkout на
+одноразовом hosted runner удалялись только найденные обычные каталоги
+GHCup, Swift, PowerShell, CodeQL и Chromium по фиксированным путям, без
+удаления SDK, Docker и .NET. Установка UE и компиляция не запускались.
+
+В Summary записаны before_bytes, after_bytes, reclaimed_bytes и
+post_checkout_bytes. API подтвердил успех шагов, но оба перенаправления
+журналов (архив и текст) дали HTTP 403 из облачной сети. Числа пока
+не извлечены. Номинальные 14 ГБ из [таблицы GitHub](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md)
+не подставлять вместо замера. Для расчёта взять post_checkout_bytes / 2^30
+и сравнить с одновременным пиком хранения UE (включая временные слои),
+недостающего SDK/NDK, Gradle, DDC, Intermediate, staging, APK, символов
+и распакованного ApkCheck плюс запас. Не складывать свободное место
+разных путей одного тома. При запуске контейнера через jobs.container
+pull предшествует шагам очистки. Будущий вариант должен сначала освободить
+место на хосте и проверить бюджет, затем получать разрешённый образ.
+
+**5. Перенос.** [Манифест Ubuntu](https://github.com/actions/runner-images/blob/ab6736e9343b4ca60ed9b56f1b08e19b70508e2b/images/ubuntu/Ubuntu2404-Readme.md)
+указывает JDK 21, API 36 и NDK 27.3 по умолчанию, без 27.2.12479018.
+Это ориентир, не замер конкретной машины. В tools/build_android.sh и
+native/build.sh выбирать linux-x86_64 вместо darwin-x86_64 на Linux,
+явно задавать ANDROID_NDK_HOME, сохранить clang API 29 и linux-bionic-arm64.
+В Player/Tools/package_android.sh поддержать ANDROID_HOME, JAVA_HOME,
+NDKROOT и UE, создать Saved, использовать Binaries/Linux/UnrealPak и
+linux-x86_64/bin/llvm-readelf, заменить cp -Rc на cp -a, оставить Zsh
+с проверкой наличия либо переписать glob (N) на Bash nullglob.
+Проверить регистр путей, наличие Linux Editor target и работу UPL,
+символов, debug-подписи, всех pak и check_clean.py. Сохранить параметры
+BuildCookRun Android ASTC. Player/Tools/android_preflight.py сейчас намеренно
+проверяет Mac, понадобится отдельная ветка проверок Linux. Изменений
+игрового кода, сборочных скриптов и графических настроек нет.
+
+**6. Нативные зависимости.** Можно отделить от UE в Ubuntu job. Для начала
+кэшировать целиком три .so из tools/build_android.sh. Для независимого
+переиспользования разделить вызов native/build.sh (ASTC и видео) и
+dotnet publish (импортёр). Первый ключ зависит от native/, NDK, ABI,
+API и флагов, второй дополнительно учитывает Importer, AotPatch, AotRoots,
+Directory.Build.props, SDK, ILLink и граф NuGet. Проверить несовпадение
+Mono.Cecil 10.0.14 с выбранным SDK до NativeAOT. Использовать точное
+совпадение ключей доверенной main, ограничить объём бесплатной квотой,
+проверять ELF64/AArch64, выравнивание сегментов, экспорты и независимый
+SHA-256 перед копированием в Player/Build/RefluxLibs. В кэш не включать UE,
+ключи или игровые данные. Выполнимость NativeAOT на Linux не проверялась.
+
+Следующий шаг — получить четыре счётчика из Summary уже завершённого
+запуска, без повторного workflow. До подтверждения Android в готовом UE
+и бюджета диска не запускать сборку.
