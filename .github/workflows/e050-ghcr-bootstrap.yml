@@ -1,0 +1,93 @@
+name: E-050.1 GHCR bootstrap (synthetic only)
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: e050-ghcr-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: &trusted >-
+      github.repository == 'DeadFallen/reflux-player-64' &&
+      github.event.repository.visibility == 'public' &&
+      github.event_name == 'workflow_dispatch' && github.actor == 'DeadFallen' &&
+      github.triggering_actor == 'DeadFallen' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    outputs:
+      pin: ${{ steps.publish.outputs.pin }}
+      salt: ${{ steps.publish.outputs.salt }}
+    steps:
+      - &checkout
+        name: Checkout the current main SHA
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+      - &crypto
+        name: Load Ubuntu cryptography package
+        shell: bash
+        run: |
+          if ! /usr/bin/python3 -I -c 'import cryptography'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends python3-cryptography
+          fi
+      - name: Publish the fixed synthetic image
+        id: publish
+        env:
+          E050_REGISTRY_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -E -s -B tools/e050_ghcr_probe.py bootstrap-publish
+
+  restore:
+    needs: publish
+    if: *trusted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    steps:
+      - *checkout
+      - *crypto
+      - name: Record package metadata and flag ACL verification
+        id: metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint=/users/DeadFallen/packages/container/e050-oci-bootstrap-fixture
+          if metadata=$(gh api "$endpoint" 2>/dev/null); then
+            visibility=$(jq -r '.visibility // "unknown"' <<< "$metadata")
+            if [[ "$visibility" != private && "$visibility" != public ]]; then
+              visibility=unknown
+            fi
+            linked=$(jq -r 'if .repository.full_name == "DeadFallen/reflux-player-64" then "source_repo" elif .repository then "other_repo" else "not_reported" end' <<< "$metadata")
+          else
+            visibility=unknown
+            linked=not_reported
+          fi
+          echo "visibility=$visibility" >> "$GITHUB_OUTPUT"
+          echo "::notice::package_visibility=$visibility repository_link=$linked inheritance=unverified"
+      - name: Restore by digest and test failure paths on a fresh VM
+        env:
+          E050_REGISTRY_TOKEN: ${{ github.token }}
+          E050_PIN: ${{ needs.publish.outputs.pin }}
+          E050_SALT: ${{ needs.publish.outputs.salt }}
+        run: /usr/bin/python3 -E -s -B tools/e050_ghcr_probe.py bootstrap-restore
+      - name: Report the privacy verification limit
+        shell: bash
+        env:
+          VISIBILITY: ${{ steps.metadata.outputs.visibility }}
+        run: |
+          if [[ "$VISIBILITY" != private ]]; then
+            echo '::error::Private visibility was not confirmed. Inspect this test package.'
+            exit 1
+          fi
+          echo '::warning::Package access inheritance and fork access still require owner verification.'
+          echo 'Privacy acceptance remains pending until the owner checks the package ACL.' >> "$GITHUB_STEP_SUMMARY"

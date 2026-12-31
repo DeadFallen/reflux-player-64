@@ -19,6 +19,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from e050_oci_model import IndexedWindow, InvalidTag, OCI, PART, Trace, Window, digest, encode, make_image
 
 PACKAGE = "deadfallen/e050-oci-fixture"
+BOOTSTRAP_PACKAGE = "deadfallen/e050-oci-bootstrap-fixture"
+BOOTSTRAP_KEY = hashlib.sha256(b"E-050.1 public synthetic fixture key v1").digest()
 HOST = "https://ghcr.io"
 CDN = "pkg-containers.githubusercontent.com"
 MAX_OBJECT = 16 * 1024**2
@@ -49,7 +51,9 @@ def report(message):
 
 
 class Registry:
-    def __init__(self):
+    def __init__(self, package=PACKAGE):
+        require(package in {PACKAGE, BOOTSTRAP_PACKAGE}, "unexpected test package")
+        self.package = package
         self.opener = urllib.request.build_opener(NoRedirect())
         self.in_bytes = self.out_bytes = self.requests = 0
         self.token = None
@@ -95,7 +99,7 @@ class Registry:
             return status, response.headers, body
 
     def authorize(self, scope, basic=None, anonymous=False):
-        query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{PACKAGE}:{scope}"})
+        query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{self.package}:{scope}"})
         expected = (200, *DENIED) if anonymous else (200,)
         status, _, body = self.request("GET", HOST + "/token?" + query, basic=basic,
                                        limit=16384, expected=expected)
@@ -103,7 +107,7 @@ class Registry:
         return status, token
 
     def url(self, kind, name):
-        return f"{HOST}/v2/{PACKAGE}/{kind}/{name}"
+        return f"{HOST}/v2/{self.package}/{kind}/{name}"
 
     def get(self, kind, name, *, cut=None):
         require(re.fullmatch(r"sha256:[0-9a-f]{64}", name), "malformed digest")
@@ -126,7 +130,7 @@ class Registry:
                                          bearer=self.token, data=b"", expected=(202,), limit=0)
             upload = urllib.parse.urljoin(HOST, headers.get("Location", ""))
             parsed = urllib.parse.urlsplit(upload)
-            require(parsed.hostname == "ghcr.io" and parsed.path.startswith(f"/v2/{PACKAGE}/blobs/uploads/"),
+            require(parsed.hostname == "ghcr.io" and parsed.path.startswith(f"/v2/{self.package}/blobs/uploads/"),
                     "unexpected upload location")
             dest = upload + ("&" if parsed.query else "?") + urllib.parse.urlencode({"digest": name})
             self.request("PUT", dest, data=body, bearer=self.token, expected=(201,), limit=0)
@@ -230,7 +234,7 @@ def recovery(fetch, manifest, pin, bulk_key, idx_key, source, broken):
         interrupted.load(0)
     except ValueError:
         require(not interrupted.cache and interrupted.calls == 0, "partial layer cached")
-        report(f"interrupted_layer=rejected partial_bytes={len(clipped)}")
+        report(f"simulated_cutoff=rejected partial_bytes={len(clipped)}")
     else:
         raise ProbeError("partial layer accepted")
 
@@ -243,32 +247,35 @@ def recovery(fetch, manifest, pin, bulk_key, idx_key, source, broken):
     for i in range(recovered.calls, len(recovered.layers)):
         recovered.load(i)
     require(recovered.archive_hash.digest() == hashlib.sha256(source).digest(), "recovered ZIP mismatch")
-    report(f"restore=verified zip_bytes={len(source)} cache_peak_bytes={recovered.peak} "
+    report(f"restore=verified zip_sha256=verified zip_crc=verified full_read_after_cutoff=verified zip_bytes={len(source)} cache_peak_bytes={recovered.peak} "
           f"data_layers={recovered.calls} index_layers={index_window.calls}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("publish", "restore"))
+    parser.add_argument("mode", choices=("publish", "restore", "bootstrap-publish", "bootstrap-restore"))
     mode = parser.parse_args().mode
+    bootstrap = mode.startswith("bootstrap-")
     start = time.monotonic()
-    registry = Registry()
+    registry = Registry(BOOTSTRAP_PACKAGE if bootstrap else PACKAGE)
     try:
-        require(os.environ.get("E050_PACKAGE_APPROVED") == PACKAGE, "owner package ACL attestation missing")
-        text = os.environ.pop("E050_TEST_KEY", "")
-        master = bytes.fromhex(text)
-        require(len(master) == 32, "test key must contain 32 random bytes")
+        if bootstrap:
+            master = BOOTSTRAP_KEY
+        else:
+            require(os.environ.get("E050_PACKAGE_APPROVED") == PACKAGE, "owner package ACL attestation missing")
+            master = bytes.fromhex(os.environ.pop("E050_TEST_KEY", ""))
+            require(len(master) == 32, "test key must contain 32 random bytes")
         token = os.environ.pop("E050_REGISTRY_TOKEN", "")
         require(token, "missing job token")
         basic = base64.b64encode((os.environ["GITHUB_ACTOR"] + ":" + token).encode()).decode("ascii")
         source = original()
-        if mode == "publish":
+        if mode in {"publish", "bootstrap-publish"}:
             salt = os.urandom(32)
             blobs, manifest = image(source, *keys(master, salt))
             pin = digest(manifest)
             _, registry.token = registry.authorize("pull,push", basic=basic)
             require(registry.token, "publish authorization missing")
-            tag = "synthetic-" + str(int(os.environ["GITHUB_RUN_ID"]))
+            tag = ("bootstrap-" if bootstrap else "synthetic-") + str(int(os.environ["GITHUB_RUN_ID"]))
             registry.push(blobs, manifest, tag)
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print(f"pin={pin}\nsalt={salt.hex()}", file=out)

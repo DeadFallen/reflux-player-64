@@ -2,8 +2,10 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import unittest
-from unittest.mock import patch
+import zipfile
+from unittest.mock import mock_open, patch
 
 import e050_ghcr_probe as probe
 
@@ -33,11 +35,39 @@ class ProbeTest(unittest.TestCase):
             probe.recovery(blobs.__getitem__, manifest, probe.digest(manifest), *keys, src,
                            lambda name: blobs[name][:64])
         for result in ("wrong_key=rejected", "modified_layer=rejected",
-                       "interrupted_layer=rejected", "restore=verified"):
+                       "simulated_cutoff=rejected", "zip_crc=verified", "restore=verified"):
             self.assertIn(result, out.getvalue())
         with self.assertRaises(probe.ProbeError):
             probe.recovery(blobs.__getitem__, manifest + b" ", probe.digest(manifest), *keys, src,
                            lambda name: self.fail("unexpected download"))
+
+    def test_bootstrap_publishes_to_fixed_package_without_owner_key(self):
+        env = {"E050_REGISTRY_TOKEN": "fixture-token", "GITHUB_ACTOR": "DeadFallen",
+               "GITHUB_RUN_ID": "501", "GITHUB_OUTPUT": "outputs",
+               "E050_TEST_KEY": "intentionally-invalid", "E050_PACKAGE_APPROVED": "ignored"}
+        with patch.dict(os.environ, env, clear=True), patch("sys.argv", ["probe", "bootstrap-publish"]), \
+                patch.object(probe, "Registry") as client, patch.object(probe, "keys", wraps=probe.keys) as derive, \
+                patch("builtins.open", mock_open()), contextlib.redirect_stdout(io.StringIO()):
+            reg = client.return_value
+            reg.authorize.return_value = (200, "auth-fixture")
+            self.assertEqual(probe.main(), 0)
+            client.assert_called_once_with(probe.BOOTSTRAP_PACKAGE)
+            self.assertEqual(derive.call_args.args[0], probe.BOOTSTRAP_KEY)
+            self.assertEqual(reg.push.call_args.args[2], "bootstrap-501")
+        registry = probe.Registry(probe.BOOTSTRAP_PACKAGE)
+        self.assertIn("/deadfallen/e050-oci-bootstrap-fixture/", registry.url("manifests", "fixture"))
+        with self.assertRaises(probe.ProbeError):
+            probe.Registry("unexpected/engine")
+
+    def test_bad_zip_crc_fails_even_when_oci_digests_are_valid(self):
+        source = bytearray(probe.original())
+        source[30 + len("synthetic.bin")] ^= 1
+        source = bytes(source)
+        keys = probe.keys(probe.BOOTSTRAP_KEY, bytes(32))
+        blobs, manifest = probe.image(source, *keys)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(zipfile.BadZipFile, "Bad CRC"):
+            probe.recovery(blobs.__getitem__, manifest, probe.digest(manifest), *keys, source,
+                           lambda name: blobs[name][:64])
 
     def test_blob_redirect_drops_credentials_and_counts_partial_read(self):
         reg = probe.Registry()
