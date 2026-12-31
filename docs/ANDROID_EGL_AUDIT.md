@@ -1138,11 +1138,19 @@ BuildGraph сам не является каналом скачивания го
 GHCup, Swift, PowerShell, CodeQL и Chromium по фиксированным путям, без
 удаления SDK, Docker и .NET. Установка UE и компиляция не запускались.
 
-В Summary записаны before_bytes, after_bytes, reclaimed_bytes и
-post_checkout_bytes. API подтвердил успех шагов, но оба перенаправления
-журналов (архив и текст) дали HTTP 403 из облачной сети. Числа пока
-не извлечены. Номинальные 14 ГБ из [таблицы GitHub](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md)
-не подставлять вместо замера. Для расчёта взять post_checkout_bytes / 2^30
+Счётчики [запуска №52956660008](https://github.com/DeadFallen/reflux-player-64/actions/runs/52956660008)
+переданы пользователем после независимой проверки журнала. Пересчёт по 2³⁰
+байт на ГиБ и разность до и после очистки проверены локально.
+
+| Счётчик | Байт | ГиБ |
+|---|---:|---:|
+| before_bytes | 91104145408 | 84,85 |
+| after_bytes | 98411638784 | 91,65 |
+| reclaimed_bytes | 7307493376 | 6,81 |
+| post_checkout_bytes | 98396491776 | 91,64 |
+
+После checkout свободное место уменьшилось на 15 147 008 байт.
+Для расчёта взять post_checkout_bytes / 2^30
 и сравнить с одновременным пиком хранения UE (включая временные слои),
 недостающего SDK/NDK, Gradle, DDC, Intermediate, staging, APK, символов
 и распакованного ApkCheck плюс запас. Не складывать свободное место
@@ -1177,6 +1185,79 @@ Mono.Cecil 10.0.14 с выбранным SDK до NativeAOT. Использов�
 SHA-256 перед копированием в Player/Build/RefluxLibs. В кэш не включать UE,
 ключи или игровые данные. Выполнимость NativeAOT на Linux не проверялась.
 
-Следующий шаг — получить четыре счётчика из Summary уже завершённого
-запуска, без повторного workflow. До подтверждения Android в готовом UE
-и бюджета диска не запускать сборку.
+### E-050 — готовый Linux ZIP UE 5.8 вместо Docker
+
+**Решение.** ZIP остаётся кандидатом. Поддержка Android ARM64 ASTC, пиковый
+расход места и разрешённая автоматическая доставка в Actions пока не доказаны.
+Сборки и повторная диагностика не запускались. Изменены только этот аудит и
+docs/ROADMAP_ANDROID_EGL.md.
+
+**Доступность.** Ссылки для проверки у Epic — [Linux](https://www.unrealengine.com/linux),
+[Linux Quickstart](https://dev.epicgames.com/documentation/en-us/unreal-engine/linux-development-quickstart-for-unreal-engine?application_version=5.8)
+и [EULA](https://www.unrealengine.com/en-US/eula/unreal). Сеть Cloud вернула
+403 на CONNECT к www.unrealengine.com и dev.epicgames.com до получения страниц.
+Это ограничение проверки, а не отказ Epic в лицензии. Независимые рецепты AUR
+для [5.8.0](https://github.com/archlinux/aur/blob/549227ba3b0dc01b630af4b4f973da9dc4cdaa67/PKGBUILD)
+и [5.8.2](https://github.com/archlinux/aur/blob/092bd1cb17abb38fd77f423bd0f27224ccc58534/PKGBUILD)
+указывают ручную загрузку Linux_Unreal_Engine_5.8.0.zip и
+Linux_Unreal_Engine_5.8.2.zip с портала Epic для Linux x86_64.
+Это исторические сведения. Доступность конкретного патча сейчас не проверена.
+Опциональный android-ndk в рецепте не подтверждает наличие SDK движка для Android.
+
+**Размеры.** Для точного патча нет локального ZIP, официального Content-Length
+или списка файлов. Размер архива и фактический размер установки неизвестны.
+[Сторонняя оценка](https://github.com/Babon-Innovations-b-v/score/issues/216#issuecomment-7133017643)
+около 63 GB после распаковки не содержит измерения для конкретного ZIP.
+При условных 63 десятичных GB (58,67 ГиБ) из 91,64 ГиБ останется 32,97 ГиБ
+на ZIP и временные файлы распаковки. Если подразумевались 63 ГиБ, останется
+28,64 ГиБ. Это сценарии, не гарантия вместимости. Для последовательных стадий
+после checkout с удалением ZIP до cook требуется:
+
+- при извлечении — ZIP + распакованные файлы на диске + временные файлы + запас;
+- затем — распакованный UE + дополнительные инструменты и библиотеки + пиковые
+  DDC, Gradle, Intermediate, staging, символы, APK и ApkCheck + запас.
+
+Каждый пик должен отдельно помещаться в доступное место. Сравнить с текущим
+свободным местом перед работой, поскольку 91,64 ГиБ относятся к одной машине.
+
+**Как проверить конкретный ZIP.** Владелец лицензированной копии может получить
+агрегаты на машине с архивом без его передачи, распаковки или запуска движка.
+Путь передать как ZIP в окружении. Скрипт читает центральный каталог ZIP64.
+
+```sh
+python3 - "$ZIP" <<'PY'
+import os, sys, zipfile
+path = sys.argv[1]
+with zipfile.ZipFile(path) as z:
+    files = [f for f in z.infolist() if not f.is_dir()]
+    print("archive_bytes", os.stat(path).st_size)
+    print("uncompressed_bytes", sum(f.file_size for f in files))
+    names = ["/" + f.filename.lower() for f in files]
+    for token in ("/engine/binaries/linux/unrealeditor-android",
+                  "/engine/binaries/linux/unrealpak", "/engine/binaries/android/",
+                  "/intermediate/build/android/", "/arm64/", "android_astc",
+                  "/engine/config/baseengine.ini", "/engine/build/build.version"):
+        print(token, sum(token in name for name in names))
+PY
+```
+
+Сумма размеров записей — логический объём, фактическое выделение места
+измеряется отдельно после извлечения на целевую ФС. Совпадения имён дают
+только ориентир. ASTC может быть частью общего модуля Android, а arm64
+может относиться к другой платформе. Сверить Build.version, InstalledPlatformInfo,
+Linux-модули AndroidTargetPlatform, поддержку формата Android_ASTC, целевые
+библиотеки и receipts Android arm64 для Development, инструменты cook и UAT
+по перечню выше. Linux Editor сам по себе этих возможностей не доказывает.
+
+**Автоматизация.** Подтверждён только описанный сторонними упаковщиками ручной
+путь. Поддерживаемый Epic неинтерактивный способ получить именно этот ZIP
+в GitHub Actions с учётной записью лицензиата не установлен. Не закладывать
+постоянную публичную ссылку, cookies пользователя или публикацию ZIP в GitHub.
+При наличии официального канала CI предварительно проверить право на обработку
+на hosted runner, срок действия доступа, целостность и отсутствие секретов в
+логах. Частное хранение уже полученного архива допустимо рассматривать только
+после проверки условий Epic, ограничения круга лиц и нулевой стоимости хранения
+и передачи. Разрешение на такой способ в этом исследовании не установлено.
+
+**Следующий шаг** — получить агрегаты каталога одного конкретного ZIP и сведения
+об Android из его конфигурации у лицензиата. До этого не выбирать ZIP для CI.

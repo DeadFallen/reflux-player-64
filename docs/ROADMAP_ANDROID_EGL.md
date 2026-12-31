@@ -13,7 +13,7 @@
 
 **Следующий обязательный рубеж:** собрать один согласованный Android ARM64 build, затем снять повторяемые gameplay captures при 100% render scale и сопоставить `speed`, `ui-tick`, `camera-tick`, `media-tick`, `firefly-tick`, `sprite-tick`, `board-tick` и системные MediaCodec/BufferQueue логи. Визуальное качество не снижать.
 
-**E-050:** [Диагностика Ubuntu](https://github.com/DeadFallen/reflux-player-64/actions/runs/52956660008) прошла. [Аудит Linux](./ANDROID_EGL_AUDIT.md#e-050--бесплатный-ubuntu-2404-для-apk-arm64-astc) фиксирует ограничения. macos-26 не выделен GitHub. Требуются численные замеры из Summary Ubuntu и подтверждение готового UE 5.8 с Android. APK не собирался.
+**E-050:** [Диагностика Ubuntu](https://github.com/DeadFallen/reflux-player-64/actions/runs/52956660008) прошла. [Аудит Linux](./ANDROID_EGL_AUDIT.md#e-050--бесплатный-ubuntu-2404-для-apk-arm64-astc) фиксирует ограничения. macos-26 не выделен GitHub. После checkout доступно 91,64 ГиБ. Для [Linux ZIP 5.8](./ANDROID_EGL_AUDIT.md#e-050--готовый-linux-zip-ue-58-вместо-docker) нужны размеры конкретного патча, подтверждение Android ARM64 ASTC и условий автоматической загрузки. APK не собирался.
 
 **E-049:** [Протокол P0 и запрос FrameTimeline](./ANDROID_EGL_AUDIT.md#11-e-049--воспроизводимый-baseline-по-frametimeline) подготовлены. Проверена математика на SQLite. Проверка Perfetto и замеры на телефоне открыты.
 
@@ -208,7 +208,9 @@
 - [x] Опубликовать ручной workflow и отправить запрос на диагностику macos-26 (E-050).
 - [x] Выполнить один диагностический workflow Ubuntu с очисткой и проверкой SHA-256 без компиляции.
 - [x] Оценить перенос скриптов и раздельное кэширование Android ARM64 библиотек на Linux.
-- [ ] Зафиксировать числа из Summary Ubuntu и сопоставить с пиковым бюджетом упаковки.
+- [x] Зафиксировать данные запуска №52956660008 в байтах — before_bytes=91104145408, after_bytes=98411638784, reclaimed_bytes=7307493376, post_checkout_bytes=98396491776.
+- [ ] Сопоставить 91,64 ГиБ с пиками распаковки конкретного ZIP и упаковки APK.
+- [ ] Подтвердить разрешённый способ автоматического получения Linux ZIP 5.8 в бесплатном CI.
 - [ ] Подтвердить доступность лицензированного Linux Installed Build UE 5.8 с Android ARM64 ASTC.
 - [ ] Проверить preflight на реальном runner и зафиксировать доступные инструменты и свободное место.
 - [ ] Добавить дешёвые проверки репозитория и packaging scripts: shell syntax, чистота артефактов, проверка обязательных файлов/настроек.
