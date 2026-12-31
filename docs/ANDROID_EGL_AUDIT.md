@@ -715,3 +715,14 @@ Following E-031, added a 10-second aggregate timing window inside UDGScreen::Nat
 **Изменение:** вычисляется тот же целевой `FRotator`, но `SetActorRotation()` вызывается только если текущая ориентация отличается более чем на 0.01 градуса. Формулы ориентации, camera-facing режимы и Tilt не менялись. Порог находится ниже визуально значимого угла; при реальном движении камеры обновление продолжает происходить.
 
 **Проверка:** статический анализ diff; сборка Unreal и device A/B не запускались. Не заявляется измеренный прирост FPS. Проверить поворот камеры, полностью face-camera объекты, наклонённые метки, переходы поиска и движение самого спрайта.
+
+
+## E-044. Skip duplicate sprite tint submissions
+
+**Status:** source change committed; build/device verification pending.
+
+The sprite `Look()` path can be called repeatedly with the same effective tint (for example, overlapping setup/update paths). It previously submitted the identical `Tint` vector to every dynamic material on every call. Added a per-actor last-applied effective-colour cache. The setter is skipped only when the exact RGBA value is unchanged.
+
+The cache is invalidated when a new plane/material is created, when `Solid()` replaces material instances, and when `Effect()` installs its effect material. Fade still writes every frame while opacity changes; colour changes still propagate immediately. Null material pointers are safely skipped. No texture, shader, draw-call, animation, shadow, render-scale or visual-quality policy changed.
+
+This is a narrow reduction in redundant CPU-side material parameter submissions. It does not reduce GPU shader work or per-frame fade updates. Verify sprite setup, multi-plane numbers, Solid conversion, Effect materials, Tint changes and Fade completion on an Android build. No FPS gain is claimed before device A/B measurement.
