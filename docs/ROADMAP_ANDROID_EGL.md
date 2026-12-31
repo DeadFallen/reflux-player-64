@@ -13,7 +13,7 @@
 
 **Следующий обязательный рубеж:** собрать один согласованный Android ARM64 build, затем снять повторяемые gameplay captures при 100% render scale и сопоставить `speed`, `ui-tick`, `camera-tick`, `media-tick`, `firefly-tick`, `sprite-tick`, `board-tick` и системные MediaCodec/BufferQueue логи. Визуальное качество не снижать.
 
-**E-050:** [Диагностика Ubuntu](https://github.com/DeadFallen/reflux-player-64/actions/runs/52956660008) прошла. [Аудит Linux](./ANDROID_EGL_AUDIT.md#e-050--бесплатный-ubuntu-2404-для-apk-arm64-astc) фиксирует ограничения. macos-26 не выделен GitHub. После checkout доступно 91,64 ГиБ. Для [Linux ZIP 5.8](./ANDROID_EGL_AUDIT.md#e-050--готовый-linux-zip-ue-58-вместо-docker) нужны размеры конкретного патча, подтверждение Android ARM64 ASTC и условий автоматической загрузки. APK не собирался.
+**E-050:** [Диагностика Ubuntu](https://github.com/DeadFallen/reflux-player-64/actions/runs/52956660008) прошла. [Аудит Linux](./ANDROID_EGL_AUDIT.md#e-050--бесплатный-ubuntu-2404-для-apk-arm64-astc) фиксирует ограничения. macos-26 не выделен GitHub. После checkout доступно 91,64 ГиБ. [ZIP64 5.8.4](https://github.com/DeadFallen/reflux-player-64/actions/runs/52960647234) проверен по Range. ZIP 37,08 ГиБ, содержимое 71,68 ГиБ. С учётом блоков для обычной распаковки не хватает 17,79 ГиБ. Обнаружены ARM64 и ASTC, нужно подтвердить Linux-модули Android и receipts. APK не собирался.
 
 **E-049:** [Протокол P0 и запрос FrameTimeline](./ANDROID_EGL_AUDIT.md#11-e-049--воспроизводимый-baseline-по-frametimeline) подготовлены. Проверена математика на SQLite. Проверка Perfetto и замеры на телефоне открыты.
 
@@ -209,7 +209,9 @@
 - [x] Выполнить один диагностический workflow Ubuntu с очисткой и проверкой SHA-256 без компиляции.
 - [x] Оценить перенос скриптов и раздельное кэширование Android ARM64 библиотек на Linux.
 - [x] Зафиксировать данные запуска №52956660008 в байтах — before_bytes=91104145408, after_bytes=98411638784, reclaimed_bytes=7307493376, post_checkout_bytes=98396491776.
-- [ ] Сопоставить 91,64 ГиБ с пиками распаковки конкретного ZIP и упаковки APK.
+- [x] Получить каталог ZIP64 в пределах 100 МиБ и сверить состав по именам (45,03 МиБ, 299 959 файлов).
+- [x] Сопоставить расчётный пик обычной распаковки 109,42 ГиБ с бюджетом 91,64 ГиБ.
+- [ ] Проверить возможность извлечения без хранения ZIP и пиковый расход упаковки APK при остатке около 19,30 ГиБ.
 - [ ] Подтвердить разрешённый способ автоматического получения Linux ZIP 5.8 в бесплатном CI.
 - [ ] Подтвердить доступность лицензированного Linux Installed Build UE 5.8 с Android ARM64 ASTC.
 - [ ] Проверить preflight на реальном runner и зафиксировать доступные инструменты и свободное место.
