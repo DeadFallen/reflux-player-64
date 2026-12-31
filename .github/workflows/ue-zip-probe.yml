@@ -23,7 +23,7 @@ jobs:
           git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
           git show FETCH_HEAD:tools/ue_zip_probe.py > probe.py
-      - name: Прочитать только индекс ZIP по HTTPS
+      - name: Проверить платформы, receipts и профиль установки (100 МиБ)
         env:
           UE_DOWNLOAD_URL: ${{ secrets.UE_DOWNLOAD_URL }}
-        run: python3 -I -B probe.py 2>/dev/null
+        run: python3 -I -B probe.py --dry-run 2>/dev/null

@@ -1,12 +1,20 @@
 """Remote ZIP64 directory inventory. Never print server strings or member names."""
+import argparse
+import collections
 import http.client
+import json
 import os
+import posixpath
 import re
+import stat
 import sys
 import urllib.parse
 import zipfile
 
 LIMIT = 100 * 1024**2
+BLOCK = 4096
+MAX_DESCRIPTOR = 2 * 1024**2
+MAX_DESCRIPTORS = 64
 SPACE = 98396491776  # Ubuntu run 52956660008, after checkout
 
 
@@ -51,7 +59,7 @@ class Remote:
                         or r.getheader("Content-Length", str(length)) != str(length)):
                     raise Stop("range mismatch")
                 tag = r.getheader("ETag")
-                if self.etag and self.etag != tag:
+                if self.size and self.etag != tag:
                     raise Stop("object changed")
                 self.etag, self.size = tag, total
                 self.used += length
@@ -89,8 +97,12 @@ def inventory(remote):
     # ZipFile reads EOCD, ZIP64 locator and central directory. Never open members.
     with zipfile.ZipFile(remote) as archive:
         files = [f for f in archive.infolist() if not f.is_dir()]
+    return basic(remote, files)
+
+
+def basic(remote, files):
     size = sum(f.file_size for f in files)
-    blocks = sum((f.file_size + 4095) // 4096 * 4096 for f in files)
+    blocks = sum(rounded(f.file_size) for f in files)
     names = ["/" + f.filename.replace("\\", "/").lower() for f in files]
 
     def count(pattern):
@@ -122,20 +134,229 @@ def inventory(remote):
     }
 
 
+def rounded(size):
+    return (size + BLOCK - 1) // BLOCK * BLOCK
+
+
+def profile(archive, prefix):
+    """Estimate a candidate installation from the directory alone."""
+    nodes, required_dirs = set(), set()
+    sizes = dict.fromkeys(("kept_files", "kept_bytes", "kept_blocks_bytes",
+                           "excluded_files", "excluded_bytes", "excluded_blocks_bytes",
+                           "links"), 0)
+    layout = collections.Counter()
+    excluded = {"Templates": "templates", "FeaturePacks": "feature_packs", "Samples": "samples"}
+    for entry in archive.infolist():
+        path = entry.filename.removesuffix("/")
+        parts = path.split("/")
+        if (entry.orig_filename != entry.filename or "\\" in path or ":" in path
+                or any(part in {"", ".", ".."} for part in parts) or path in nodes):
+            raise Stop("invalid or duplicate ZIP path")
+        nodes.add(path)
+        kind = stat.S_IFMT(entry.external_attr >> 16)
+        if entry.is_dir():
+            if kind not in (0, stat.S_IFDIR):
+                raise Stop("invalid ZIP directory kind")
+            continue
+        if kind not in (0, stat.S_IFREG, stat.S_IFLNK):
+            raise Stop("unsupported ZIP member kind")
+        relative = path[len(prefix):] if prefix is not None and path.startswith(prefix) else ""
+        top, separator, _ = relative.partition("/")
+        category = excluded.get(top) if separator else None
+        group = "excluded" if category else "kept"
+        sizes[group + "_files"] += 1
+        sizes[group + "_bytes"] += entry.file_size
+        sizes[group + "_blocks_bytes"] += rounded(entry.file_size)
+        if category:
+            layout[category + "_bytes"] += entry.file_size
+        else:
+            sizes["links"] += int(kind == stat.S_IFLNK)
+            parent = posixpath.dirname(path)
+            while parent and parent not in required_dirs:
+                required_dirs.add(parent)
+                parent = posixpath.dirname(parent)
+    regular_paths = {e.filename for e in archive.infolist() if not e.is_dir()}
+    for path in nodes:
+        parent = posixpath.dirname(path)
+        while parent:
+            if parent in regular_paths:
+                raise Stop("ZIP entry has a non-directory parent")
+            parent = posixpath.dirname(parent)
+    sizes["directory_allowance_bytes"] = len(required_dirs) * BLOCK
+    sizes["estimate_bytes"] = sizes["kept_blocks_bytes"] + sizes["directory_allowance_bytes"]
+    sizes["remaining_before_build_bytes"] = SPACE - sizes["estimate_bytes"]
+    sizes["recognized_root"] = int(prefix is not None)
+    return sizes, {key + "_bytes": layout[key + "_bytes"] for key in excluded.values()}
+
+
+def engine_prefix(names):
+    suffix = "Engine/Build/Build.version"
+    roots = [name[:-len(suffix)] for name in names
+             if name == suffix or name.endswith("/" + suffix)]
+    return roots[0] if len(roots) == 1 else None
+
+
+def inspect_build(archive, prefix):
+    """Inspect bounded descriptors and resolve references against exact ZIP paths."""
+    archive_names = {f.filename: f for f in archive.infolist() if not f.is_dir()}
+    files = {name[len(prefix):]: f for name, f in archive_names.items()
+             if name.startswith(prefix)} if prefix is not None else {}
+    names = sorted(files)
+    stream = archive.fp
+    info = collections.Counter()
+    modules = collections.Counter()
+    receipts = collections.Counter()
+
+    def content(name):
+        item = files.get(name)
+        if item is None:
+            return ""
+        # Local header, filename, extra fields and compressed descriptor. Open
+        # only after reserving enough budget for all of them.
+        wire_bound = item.compress_size + 30 + 2 * 65535
+        if (item.file_size > MAX_DESCRIPTOR or item.compress_size > MAX_DESCRIPTOR
+                or info["read"] >= MAX_DESCRIPTORS
+                or (isinstance(stream, Remote) and stream.used + wire_bound > LIMIT)):
+            info["skipped"] += 1
+            return ""
+        info["read"] += 1
+        with archive.open(item) as source:
+            return source.read(item.file_size + 1).decode("utf-8-sig", "replace")
+
+    def descriptor(name):
+        raw = content(name)
+        if not raw:
+            return {}
+        try:
+            result = json.loads(raw)
+        except ValueError:
+            info["invalid_json"] += 1
+            return {}
+        if not isinstance(result, dict):
+            info["invalid_json"] += 1
+            return {}
+        return result
+
+    def reference(path, directory):
+        if not isinstance(path, str):
+            return False
+        path = path.replace("\\", "/")
+        if path.startswith("$(EngineDir)/"):
+            path = "Engine/" + path[len("$(EngineDir)/"):]
+        elif not path.startswith("Engine/"):
+            path = posixpath.join(directory, path)
+        return posixpath.normpath(path) in files
+
+    info["marker"] = int("Engine/Build/InstalledBuild.txt" in files)
+    version = descriptor("Engine/Build/Build.version")
+    info["ue584"] = int([version.get(k+"Version") for k in ("Major", "Minor", "Patch")] == [5, 8, 4])
+    info["cmd"] = int("Engine/Binaries/Linux/UnrealEditor-Cmd" in files)
+    info["strong_tag"] = int(isinstance(stream, Remote) and bool(stream.etag)
+                             and not stream.etag.startswith("W/"))
+    # Platform extensions may register installed configurations outside BaseEngine.ini.
+    inis = [name for name in names if name == "Engine/Config/BaseEngine.ini"
+            or (name.startswith("Engine/Platforms/Android/Config/") and name.endswith("Engine.ini"))]
+    for name in inis:
+        raw = content(name)
+        info["platform_info"] += int(bool(re.search(
+            r"^\s*\[InstalledPlatform(?:Info|s)\]", raw, re.I | re.M)))
+        for line in raw.splitlines():
+            if not re.match(r"^\s*[+.]?InstalledPlatformConfigurations\s*=", line, re.I):
+                continue
+            if not re.search(r'\bPlatformName\s*=\s*"?Android"?(?=\s*[,)]|\s*$)', line, re.I):
+                continue
+            info["android_ini"] += 1
+            info["dev"] += int("development" in line.lower())
+            info["arm64"] += int(bool(re.search("arm64|aarch64", line, re.I)))
+            required = re.search(r'\bRequiredFile\s*=\s*"([^"]+)"', line, re.I)
+            if required:
+                info["required_files"] += 1
+                info["required_present"] += int(reference(required[1], ""))
+
+    main_manifest = "Engine/Binaries/Linux/UnrealEditor.modules"
+    manifests = [name for name in names if name.endswith(".modules") and "/Binaries/Linux/" in name]
+    # Plugin and platform-extension manifests can contribute independently of UnrealEditor.modules.
+    relevant = [name for name in manifests if name != main_manifest
+                and re.search("android|astc|targetplatform", name, re.I)]
+    modules["linux_manifests"] = len(manifests)
+    modules["candidate_manifests"] = len(relevant) + int(main_manifest in files)
+    for name in [main_manifest, *relevant]:
+        manifest = descriptor(name).get("Modules", {})
+        if not isinstance(manifest, dict):
+            info["invalid_json"] += 1
+            continue
+        if name == main_manifest:
+            modules["editor"] = len(manifest)
+        for key, path in manifest.items():
+            key = key.lower()
+            if "android" not in key and "astc" not in key:
+                continue
+            modules["declared"] += 1
+            if reference(path, posixpath.dirname(name)):
+                modules["resolved"] += 1
+                modules["exact_target_platform"] += int(key == "androidtargetplatform")
+                for token in ("android", "platform", "controls", "settings", "target", "astc", "texture"):
+                    modules[token] += int(token in key)
+
+    target_names = [name for name in names if name.endswith(".target") and
+                    ("/Binaries/Android/" in name or "/Build/Android/" in name)]
+    receipts["candidates"] = len(target_names)
+    for name in target_names:
+        doc = descriptor(name)
+        if doc.get("Platform") != "Android":
+            continue
+        receipts["valid"] += 1
+        development = doc.get("Configuration") == "Development"
+        arch = str(doc.get("Architecture", doc.get("Architectures", "")))
+        arm64 = bool(re.search("arm64|aarch64", arch, re.I))
+        receipts["dev"] += int(development)
+        receipts["arm64"] += int(arm64)
+        receipts["dev_arm64"] += int(development and arm64)
+        for field in ("BuildProducts", "RuntimeDependencies"):
+            for product in doc.get(field, []):
+                receipts[field + "_paths"] += 1
+                receipts[field + "_present"] += int(reference(product.get("Path"), posixpath.dirname(name)))
+
+    core = [name for name in names if "/Intermediate/Build/Android/" in name
+            and name.endswith("/Core.precompiled") and "/Development/" in name]
+    receipts["core_candidates"] = len(core)
+    for name in core:
+        outputs = descriptor(name).get("OutputFiles", [])
+        receipts["core_outputs"] += len(outputs)
+        receipts["core_present"] += sum(reference(path, posixpath.dirname(name)) for path in outputs)
+    return dict(build=info, modules=modules, receipts=receipts)
+
+
+def dry_run(remote):
+    with zipfile.ZipFile(remote) as archive:
+        files = [f for f in archive.infolist() if not f.is_dir()]
+        prefix = engine_prefix(f.filename for f in files)
+        results = basic(remote, files)
+        sizes, excluded = profile(archive, prefix)
+        results.update(inspect_build(archive, prefix))
+        results.update(profile=sizes, excluded=excluded)
+        results["bytes"]["metadata"] = remote.used
+        return results
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="inspect and estimate without extracting (default)")
+    parser.parse_args()
     try:
-        results = inventory(Remote(os.environ.pop("UE_DOWNLOAD_URL", "")))
+        results = dry_run(Remote(os.environ.pop("UE_DOWNLOAD_URL", "")))
     except Stop as exc:
         print(f"::error::ZIP probe: {exc}")
         return 1
     except Exception:
-        print("::error::ZIP probe: transport or ZIP parsing failed")
+        print("::error::ZIP probe: transport or archive failure")
         return 1
     for group, values in results.items():
-        line = group + " " + " ".join(f"{k}={v}" for k, v in values.items())
+        line = group + " " + " ".join(f"{key}={value}" for key, value in values.items())
         print("::notice::" + line)
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-            print("- " + line, file=summary)
+        if "GITHUB_STEP_SUMMARY" in os.environ:
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                print("- " + line, file=summary)
     return 0
 
 
