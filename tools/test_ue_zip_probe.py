@@ -169,12 +169,33 @@ class ProbeTest(unittest.TestCase):
                     a, b = map(int, call.kwargs["headers"]["Range"][6:].split("-"))
                     self.assertFalse(a <= entry.header_offset <= b, (path, entry.header_offset, a, b))
 
+    def test_profile_keeps_confirmed_dependency_in_excluded_tree(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("Engine/Build/Build.version", "{}")
+            z.writestr("Engine/Binaries/Android/Game.target",
+                       '{"Platform":"Android","RuntimeDependencies":['
+                       '{"Path":"$(EngineDir)/../FeaturePacks/Needed.upack"},'
+                       '{"Path":"$(EngineDir)/../FeaturePacks/Missing.upack"}]}')
+            z.writestr("FeaturePacks/Needed.upack", b"dependency")
+            z.writestr("FeaturePacks/Unused.upack", b"unused")
+        buf.size, buf.used = len(buf.getbuffer()), 0
+        result = probe.dry_run(buf)
+        receipts = result["receipts"]
+        self.assertEqual(receipts["RuntimeDependencies_paths"], 2)
+        self.assertEqual(receipts["RuntimeDependencies_present"], 1)
+        self.assertEqual(receipts["RuntimeDependencies_kept"], 1)
+        self.assertEqual(result["profile"]["rescued_files"], 1)
+        self.assertEqual(result["profile"]["rescued_bytes"], len(b"dependency"))
+        self.assertEqual(result["profile"]["excluded_files"], 1)
+        self.assertEqual(result["excluded"]["feature_packs_bytes"], len(b"unused"))
+
     def test_unknown_root_preserves_everything(self):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
             z.writestr("Templates/unknown", "keep")
         with zipfile.ZipFile(buf) as z:
-            sizes, excluded = probe.profile(z, None)
+            sizes, excluded, _ = probe.profile(z, None)
         self.assertEqual(sizes["kept_bytes"], 4)
         self.assertFalse(any(excluded.values()))
 
@@ -194,7 +215,7 @@ class ProbeTest(unittest.TestCase):
             z.writestr("Engine/Build/Build.version", "{}")
         with zipfile.ZipFile(buf) as z, patch.object(probe, "MAX_DESCRIPTORS", 0), \
                 patch.object(z, "open", side_effect=AssertionError):
-            self.assertEqual(probe.inspect_build(z, "")["build"]["skipped"], 1)
+            self.assertEqual(probe.inspect_build(z, "")[0]["build"]["skipped"], 1)
 
 if __name__ == "__main__":
     unittest.main()

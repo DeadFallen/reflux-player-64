@@ -138,12 +138,12 @@ def rounded(size):
     return (size + BLOCK - 1) // BLOCK * BLOCK
 
 
-def profile(archive, prefix):
+def profile(archive, prefix, dependencies=frozenset()):
     """Estimate a candidate installation from the directory alone."""
-    nodes, required_dirs = set(), set()
+    nodes, required_dirs, excluded_paths = set(), set(), set()
     sizes = dict.fromkeys(("kept_files", "kept_bytes", "kept_blocks_bytes",
                            "excluded_files", "excluded_bytes", "excluded_blocks_bytes",
-                           "links"), 0)
+                           "links", "rescued_files", "rescued_bytes"), 0)
     layout = collections.Counter()
     excluded = {"Templates": "templates", "FeaturePacks": "feature_packs", "Samples": "samples"}
     for entry in archive.infolist():
@@ -163,11 +163,16 @@ def profile(archive, prefix):
         relative = path[len(prefix):] if prefix is not None and path.startswith(prefix) else ""
         top, separator, _ = relative.partition("/")
         category = excluded.get(top) if separator else None
+        if category and path in dependencies:
+            sizes["rescued_files"] += 1
+            sizes["rescued_bytes"] += entry.file_size
+            category = None
         group = "excluded" if category else "kept"
         sizes[group + "_files"] += 1
         sizes[group + "_bytes"] += entry.file_size
         sizes[group + "_blocks_bytes"] += rounded(entry.file_size)
         if category:
+            excluded_paths.add(path)
             layout[category + "_bytes"] += entry.file_size
         else:
             sizes["links"] += int(kind == stat.S_IFLNK)
@@ -186,7 +191,7 @@ def profile(archive, prefix):
     sizes["estimate_bytes"] = sizes["kept_blocks_bytes"] + sizes["directory_allowance_bytes"]
     sizes["remaining_before_build_bytes"] = SPACE - sizes["estimate_bytes"]
     sizes["recognized_root"] = int(prefix is not None)
-    return sizes, {key + "_bytes": layout[key + "_bytes"] for key in excluded.values()}
+    return sizes, {key + "_bytes": layout[key + "_bytes"] for key in excluded.values()}, excluded_paths
 
 
 def engine_prefix(names):
@@ -206,6 +211,7 @@ def inspect_build(archive, prefix):
     info = collections.Counter()
     modules = collections.Counter()
     receipts = collections.Counter()
+    references = collections.defaultdict(list)
 
     def content(name):
         item = files.get(name)
@@ -237,7 +243,7 @@ def inspect_build(archive, prefix):
             return {}
         return result
 
-    def reference(path, directory):
+    def reference(path, directory, group, kept_key):
         if not isinstance(path, str):
             return False
         path = path.replace("\\", "/")
@@ -245,7 +251,11 @@ def inspect_build(archive, prefix):
             path = "Engine/" + path[len("$(EngineDir)/"):]
         elif not path.startswith("Engine/"):
             path = posixpath.join(directory, path)
-        return posixpath.normpath(path) in files
+        item = files.get(posixpath.normpath(path))
+        if item is None:
+            return False
+        references[group, kept_key].append(item.filename)
+        return True
 
     info["marker"] = int("Engine/Build/InstalledBuild.txt" in files)
     version = descriptor("Engine/Build/Build.version")
@@ -271,7 +281,7 @@ def inspect_build(archive, prefix):
             required = re.search(r'\bRequiredFile\s*=\s*"([^"]+)"', line, re.I)
             if required:
                 info["required_files"] += 1
-                info["required_present"] += int(reference(required[1], ""))
+                info["required_present"] += int(reference(required[1], "", "build", "required_kept"))
 
     main_manifest = "Engine/Binaries/Linux/UnrealEditor.modules"
     manifests = [name for name in names if name.endswith(".modules") and "/Binaries/Linux/" in name]
@@ -292,9 +302,13 @@ def inspect_build(archive, prefix):
             if "android" not in key and "astc" not in key:
                 continue
             modules["declared"] += 1
-            if reference(path, posixpath.dirname(name)):
+            if reference(path, posixpath.dirname(name), "modules", "kept"):
                 modules["resolved"] += 1
                 modules["exact_target_platform"] += int(key == "androidtargetplatform")
+                if key in {"androidtargetplatformcontrols", "androidtargetplatformsettings",
+                           "androidplatformeditor", "androiddevicedetection",
+                           "androidruntimesettings", "androidplatformfeatures", "textureformatastc"}:
+                    modules[key] += 1
                 for token in ("android", "platform", "controls", "settings", "target", "astc", "texture"):
                     modules[token] += int(token in key)
 
@@ -315,7 +329,8 @@ def inspect_build(archive, prefix):
         for field in ("BuildProducts", "RuntimeDependencies"):
             for product in doc.get(field, []):
                 receipts[field + "_paths"] += 1
-                receipts[field + "_present"] += int(reference(product.get("Path"), posixpath.dirname(name)))
+                receipts[field + "_present"] += int(reference(
+                    product.get("Path"), posixpath.dirname(name), "receipts", field + "_kept"))
 
     core = [name for name in names if "/Intermediate/Build/Android/" in name
             and name.endswith("/Core.precompiled") and "/Development/" in name]
@@ -323,8 +338,9 @@ def inspect_build(archive, prefix):
     for name in core:
         outputs = descriptor(name).get("OutputFiles", [])
         receipts["core_outputs"] += len(outputs)
-        receipts["core_present"] += sum(reference(path, posixpath.dirname(name)) for path in outputs)
-    return dict(build=info, modules=modules, receipts=receipts)
+        receipts["core_present"] += sum(reference(
+            path, posixpath.dirname(name), "receipts", "core_kept") for path in outputs)
+    return dict(build=info, modules=modules, receipts=receipts), references
 
 
 def dry_run(remote):
@@ -332,8 +348,20 @@ def dry_run(remote):
         files = [f for f in archive.infolist() if not f.is_dir()]
         prefix = engine_prefix(f.filename for f in files)
         results = basic(remote, files)
-        sizes, excluded = profile(archive, prefix)
-        results.update(inspect_build(archive, prefix))
+        build, references = inspect_build(archive, prefix)
+        dependencies = {path for paths in references.values() for path in paths}
+        sizes, excluded, excluded_paths = profile(archive, prefix, dependencies)
+        for group, key, present_key in (
+            ("build", "required_kept", "required_present"),
+            ("modules", "kept", "resolved"),
+            ("receipts", "BuildProducts_kept", "BuildProducts_present"),
+            ("receipts", "RuntimeDependencies_kept", "RuntimeDependencies_present"),
+            ("receipts", "core_kept", "core_present"),
+        ):
+            paths = references.get((group, key), ())
+            build[group][key] = sum(path not in excluded_paths for path in paths)
+            build[group][present_key] += 0
+        results.update(build)
         results.update(profile=sizes, excluded=excluded)
         results["bytes"]["metadata"] = remote.used
         return results
