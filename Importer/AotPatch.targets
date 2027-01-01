@@ -1,6 +1,9 @@
 <!-- Native (NativeAOT) builds only: before the native compiler reads the program's files, AotPatch rewrites the delegates
      .NET 10's native compiler can't resolve (see ../tools/AotPatch/Program.cs). Normal builds are not affected. -->
 <Project>
+  <ItemGroup Condition="'$(PublishAot)' == 'true' and $([MSBuild]::IsOSPlatform('Linux')) and '$(RuntimeIdentifier)' == 'linux-bionic-arm64'">
+    <LinkerArg Include="-Wl,-z,max-page-size=16384" />
+  </ItemGroup>
   <!-- Native builds only: the list of generic methods to compile in advance (../tools/AotRoots), made before compiling -->
   <Target Name="RefluxAotRoots" BeforeTargets="CoreCompile" Condition="'$(PublishAot)' == 'true'" Inputs="$(MSBuildThisFileDirectory)../tools/AotRoots/Program.cs;$(MSBuildProjectFullPath)" Outputs="$(IntermediateOutputPath)AotRoots.g.cs">
     <Exec Command="dotnet build &quot;$(MSBuildThisFileDirectory)../tools/AotRoots/AotRoots.csproj&quot; -c Release -o &quot;$(MSBuildThisFileDirectory)../tools/bin/AotRoots&quot; -nologo -v q" />

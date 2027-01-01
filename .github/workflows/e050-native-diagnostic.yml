@@ -15,29 +15,25 @@ jobs:
           git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-          bash -n tools/build_android.sh native/build.sh
-          bash -n native/build.sh
+          for script in tools/build_android.sh native/build.sh tools/prepare_android_ndk.sh; do
+            bash -n "$script"
+          done
       - name: Check SDK and install pinned NDK
+        shell: bash
         run: |
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
           dotnet --list-sdks
           dotnet --list-sdks | grep -E '^10\.'
-          sdkmanager 'ndk;27.2.12479018' >/dev/null
-          ndk="$ANDROID_HOME/ndk/27.2.12479018"
-          grep -E '^Pkg.Revision *= *27\.2\.12479018$' "$ndk/source.properties"
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          bash tools/prepare_android_ndk.sh
       - name: Build Android native libraries
-        run: bash tools/build_android.sh "$RUNNER_TEMP/reflux-native"
-      - name: Inspect ELF files
+        shell: bash
         run: |
-          set -euo pipefail
-          for name in libRefluxImporter.so libreflux_astc.so libreflux_video.so; do
-            f="$RUNNER_TEMP/reflux-native/$name"
-            test -s "$f"
-            readelf -h "$f" | grep -E 'Machine:.*AArch64'
-            readelf -h "$f" | grep -E 'Type:.*DYN'
-            readelf -lW "$f" | awk '/^  LOAD / {n++; if ($NF+0 < 16384) bad=1} END {exit (!n || bad)}'
-            readelf -dW "$f" | grep NEEDED || true
-            readelf --dyn-syms -W "$f" | awk '$7 != "UND" && $5 == "GLOBAL" && $6 == "DEFAULT" {print $8}' | head -100
-            sha256sum "$f"
-          done
-          readelf --dyn-syms -W "$RUNNER_TEMP/reflux-native/libreflux_astc.so" | grep -E 'GLOBAL.*DEFAULT.*reflux_astc_encode$'
+          if ! bash tools/build_android.sh "$RUNNER_TEMP/reflux-native" > "$RUNNER_TEMP/native.log" 2>&1; then
+            tail -35 "$RUNNER_TEMP/native.log"
+            awk '/error|failed|not found/ && ++n <= 12 {print "::error::" $0}' "$RUNNER_TEMP/native.log"
+            exit 1
+          fi
+      - name: Inspect Android ABI, dependencies, exports and 16 KiB alignment
+        run: |
+          python3 tools/verify_android_elf.py "$RUNNER_TEMP/reflux-native" --annotations
