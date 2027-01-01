@@ -1,0 +1,24 @@
+name: E-050.1 environment ref denial (no secrets)
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ref-denial:
+    if: >-
+      github.repository == 'DeadFallen/reflux-player-64' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'DeadFallen' &&
+      github.triggering_actor == 'DeadFallen' &&
+      github.ref == 'refs/heads/e050-ref-denial' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    environment: e050-ghcr-private
+    steps:
+      - name: Unexpected runner admission
+        shell: bash
+        run: |
+          echo '::error::E050_REF_GATE_BYPASSED: this branch must be rejected before runner admission'
+          exit 1
