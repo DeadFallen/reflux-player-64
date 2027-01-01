@@ -33,14 +33,24 @@ class PrivateRegistry(Registry):
     def refresh(self):
         _, self.token = self.authorize(self.scope, basic=self.credentials)
 
-    def private_package(self, pat):
+    def package_metadata(self, pat, *, allow_missing=False):
         url = "https://api.github.com/users/DeadFallen/packages/container/reflux-player-ue-584"
         req = urllib.request.Request(url, headers={"Authorization": "Bearer " + pat,
                                                   "Accept": "application/vnd.github+json"})
-        with self.opener.open(req, timeout=30) as reply:
-            data = reply.read(1024**2 + 1)
+        try:
+            with self.opener.open(req, timeout=30) as reply:
+                data = reply.read(1024**2 + 1)
+        except urllib.error.HTTPError as error:
+            status = error.code
+            error.close()
+            if status == 404 and allow_missing:
+                return None
+            raise ProbeError(f"Unable to check UE package metadata (HTTP {status})") from None
         require(len(data) <= 1024**2, "Unexpected package metadata size")
-        info = json.loads(data)
+        return json.loads(data)
+
+    def private_package(self, pat):
+        info = self.package_metadata(pat)
         require(info.get("visibility") == "private" and info.get("repository") is None,
                 "UE package must be private and separate from the public repository")
 

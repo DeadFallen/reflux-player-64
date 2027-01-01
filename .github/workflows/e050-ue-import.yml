@@ -1,0 +1,95 @@
+name: E-050.4 private UE 5.8.4 import
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Create synthetic package or import after package ACL review
+        type: choice
+        options: [seed, import]
+        required: true
+
+permissions: {}
+concurrency:
+  group: e050-ue-private-import
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    if: >-
+      github.repository == 'DeadFallen/reflux-player-64' && github.actor == 'DeadFallen' &&
+      github.triggering_actor == 'DeadFallen' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == '1' && inputs.phase == 'seed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: e050-ue-import
+    steps:
+      - &checkout
+        name: Checkout the protected main SHA
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+      - &crypto
+        name: Load verified Ubuntu cryptography package
+        shell: bash
+        run: |
+          if ! /usr/bin/python3 -I -c 'import cryptography'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends python3-cryptography
+          fi
+      - name: Publish only a generated synthetic seed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.E050_UE_WRITE_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN"
+          test "$(gh api user --jq .login)" = DeadFallen
+          E050_UE_REGISTRY_TOKEN="$GH_TOKEN" /usr/bin/python3 -E -s -B tools/e050_seed_ue_package.py
+
+  import:
+    if: >-
+      github.repository == 'DeadFallen/reflux-player-64' && github.actor == 'DeadFallen' &&
+      github.triggering_actor == 'DeadFallen' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == '1' && inputs.phase == 'import'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    environment: e050-ue-import
+    steps:
+      - *checkout
+      - *crypto
+      - name: Require owner ACL and review attestation before downloading UE
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.E050_UE_WRITE_TOKEN }}
+          E050_UE_MASTER_KEY: ${{ secrets.E050_UE_MASTER_KEY }}
+          E050_UE_PRIVATE_PACKAGE_VERIFIED: ${{ vars.E050_UE_PRIVATE_PACKAGE_VERIFIED }}
+          E050_UE_REVIEWED_SHA: ${{ vars.E050_UE_REVIEWED_SHA }}
+        run: |
+          test "$E050_UE_PRIVATE_PACKAGE_VERIFIED" = deadfallen/reflux-player-ue-584
+          test "$E050_UE_REVIEWED_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$E050_UE_MASTER_KEY" =~ ^[[:xdigit:]]{64}$ ]]
+          test -n "$GH_TOKEN"
+          test "$(gh api user --jq .login)" = DeadFallen
+          gh api /users/DeadFallen/packages/container/reflux-player-ue-584 |
+            jq -e '(.visibility == "private") and (.repository == null)' >/dev/null
+      - name: Acquire the official ZIP without exposing its signed URL
+        shell: bash
+        env:
+          UE_DOWNLOAD_URL: ${{ secrets.UE_DOWNLOAD_URL }}
+          E050_UE_DOWNLOAD_HOST: ${{ vars.E050_UE_DOWNLOAD_HOST }}
+          E050_UE_EXPECTED_SHA256: ${{ vars.E050_UE_EXPECTED_SHA256 }}
+        run: |
+          /usr/bin/python3 -E -s -B tools/e050_fetch_ue.py "$RUNNER_TEMP/ue.zip" "$RUNNER_TEMP/ue.sha256"
+      - name: Publish encrypted OCI layers and record the immutable digests
+        shell: bash
+        env:
+          E050_UE_REGISTRY_USER: DeadFallen
+          E050_UE_REGISTRY_TOKEN: ${{ secrets.E050_UE_WRITE_TOKEN }}
+          E050_UE_MASTER_KEY: ${{ secrets.E050_UE_MASTER_KEY }}
+          E050_UE_PRIVATE_PACKAGE_VERIFIED: ${{ vars.E050_UE_PRIVATE_PACKAGE_VERIFIED }}
+        run: |
+          /usr/bin/python3 -E -s -B tools/e050_ue_transport.py import-local "$RUNNER_TEMP/ue.zip"             --sha256 "$(cat "$RUNNER_TEMP/ue.sha256")" | tee -a "$GITHUB_STEP_SUMMARY"
