@@ -1,0 +1,43 @@
+name: E050 Android native diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact source
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          bash -n tools/build_android.sh native/build.sh
+          bash -n native/build.sh
+      - name: Check SDK and install pinned NDK
+        run: |
+          dotnet --list-sdks
+          dotnet --list-sdks | grep -E '^10\.'
+          sdkmanager 'ndk;27.2.12479018' >/dev/null
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          grep -E '^Pkg.Revision *= *27\.2\.12479018$' "$ndk/source.properties"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Build Android native libraries
+        run: bash tools/build_android.sh "$RUNNER_TEMP/reflux-native"
+      - name: Inspect ELF files
+        run: |
+          set -euo pipefail
+          for name in libRefluxImporter.so libreflux_astc.so libreflux_video.so; do
+            f="$RUNNER_TEMP/reflux-native/$name"
+            test -s "$f"
+            readelf -h "$f" | grep -E 'Machine:.*AArch64'
+            readelf -h "$f" | grep -E 'Type:.*DYN'
+            readelf -lW "$f" | awk '/^  LOAD / {n++; if ($NF+0 < 16384) bad=1} END {exit (!n || bad)}'
+            readelf -dW "$f" | grep NEEDED || true
+            readelf --dyn-syms -W "$f" | awk '$7 != "UND" && $5 == "GLOBAL" && $6 == "DEFAULT" {print $8}' | head -100
+            sha256sum "$f"
+          done
+          readelf --dyn-syms -W "$RUNNER_TEMP/reflux-native/libreflux_astc.so" | grep -E 'GLOBAL.*DEFAULT.*reflux_astc_encode$'
