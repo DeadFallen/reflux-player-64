@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 
 from e050_disk import DiskBudget, DiskBudgetError, UE_RESERVE
-from ue_zip_probe import Stop, engine_prefix, inspect_build, profile
+from ue_zip_probe import Stop, engine_prefix, inspect_build, profile, require_android_components
 
 BLOCK = 4096
 COPY = 4 * 1024**2
@@ -38,13 +38,15 @@ class RestorePlan:
         return len(self.members) + len(self.directories) + 2
 
 
-def prepare(archive):
+def prepare(archive, *, require_android=False):
     prefix = engine_prefix(f.filename for f in archive.infolist() if not f.is_dir())
     if prefix is None:
         raise Stop("Expected a single UE archive root")
     build, references = inspect_build(archive, prefix)
     if not build["build"]["ue584"] or not build["build"]["marker"]:
         raise Stop("Expected an installed UE 5.8.4 archive")
+    if require_android:
+        require_android_components(archive, prefix, build)
     keep = {path for paths in references.values() for path in paths}
     complete = not (build["build"]["skipped"] or build["build"]["invalid_json"])
     sizes, _, excluded = profile(archive, prefix if complete else None, keep)

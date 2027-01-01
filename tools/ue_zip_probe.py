@@ -232,6 +232,8 @@ def inspect_build(archive, prefix):
     def descriptor(name):
         raw = content(name)
         if not raw:
+            if name in files and files[name].file_size == 0:
+                info["invalid_json"] += 1
             return {}
         try:
             result = json.loads(raw)
@@ -243,7 +245,7 @@ def inspect_build(archive, prefix):
             return {}
         return result
 
-    def reference(path, directory, group, kept_key):
+    def reference(path, directory, group, kept_key, *, nonempty=False):
         if not isinstance(path, str):
             return False
         path = path.replace("\\", "/")
@@ -252,7 +254,7 @@ def inspect_build(archive, prefix):
         elif not path.startswith("Engine/"):
             path = posixpath.join(directory, path)
         item = files.get(posixpath.normpath(path))
-        if item is None:
+        if item is None or (nonempty and not item.file_size):
             return False
         references[group, kept_key].append(item.filename)
         return True
@@ -290,8 +292,8 @@ def inspect_build(archive, prefix):
                 and re.search("android|astc|targetplatform", name, re.I)]
     modules["linux_manifests"] = len(manifests)
     modules["candidate_manifests"] = len(relevant) + int(main_manifest in files)
-    for name in [main_manifest, *relevant]:
-        manifest = descriptor(name).get("Modules", {})
+    for name in ([main_manifest] if main_manifest in files else []) + relevant:
+        manifest = descriptor(name).get("Modules")
         if not isinstance(manifest, dict):
             info["invalid_json"] += 1
             continue
@@ -302,7 +304,7 @@ def inspect_build(archive, prefix):
             if "android" not in key and "astc" not in key:
                 continue
             modules["declared"] += 1
-            if reference(path, posixpath.dirname(name), "modules", "kept"):
+            if reference(path, posixpath.dirname(name), "modules", "kept", nonempty=True):
                 modules["resolved"] += 1
                 modules["exact_target_platform"] += int(key == "androidtargetplatform")
                 if key in {"androidtargetplatformcontrols", "androidtargetplatformsettings",
@@ -322,25 +324,73 @@ def inspect_build(archive, prefix):
         receipts["valid"] += 1
         development = doc.get("Configuration") == "Development"
         arch = str(doc.get("Architecture", doc.get("Architectures", "")))
-        arm64 = bool(re.search("arm64|aarch64", arch, re.I))
+        arm64 = bool(re.search(r"\b(?:arm64|aarch64)\b", arch, re.I))
         receipts["dev"] += int(development)
         receipts["arm64"] += int(arm64)
         receipts["dev_arm64"] += int(development and arm64)
+        populated_fields = 0
         for field in ("BuildProducts", "RuntimeDependencies"):
-            for product in doc.get(field, []):
+            products = doc.get(field, [])
+            if not isinstance(products, list) or not all(isinstance(item, dict) for item in products):
+                info["invalid_json"] += 1
+                continue
+            populated_fields += bool(products)
+            for product in products:
                 receipts[field + "_paths"] += 1
                 receipts[field + "_present"] += int(reference(
                     product.get("Path"), posixpath.dirname(name), "receipts", field + "_kept"))
+        receipts["dev_arm64_with_outputs"] += int(development and arm64 and populated_fields == 2)
 
     core = [name for name in names if "/Intermediate/Build/Android/" in name
             and name.endswith("/Core.precompiled") and "/Development/" in name]
     receipts["core_candidates"] = len(core)
     for name in core:
         outputs = descriptor(name).get("OutputFiles", [])
+        if not isinstance(outputs, list) or not outputs:
+            info["invalid_json"] += 1
+            continue
         receipts["core_outputs"] += len(outputs)
         receipts["core_present"] += sum(reference(
-            path, posixpath.dirname(name), "receipts", "core_kept") for path in outputs)
+            path, posixpath.dirname(name), "receipts", "core_kept", nonempty=True) for path in outputs)
     return dict(build=info, modules=modules, receipts=receipts), references
+
+
+def require_android_components(archive, prefix, inspection):
+    """Reject an installed ZIP with incomplete Linux to Android build metadata."""
+    build = inspection["build"]
+    if build["skipped"] or build["invalid_json"]:
+        raise Stop("UE build descriptor inspection is incomplete")
+
+    host_paths = (
+        "Engine/Binaries/Linux/UnrealEditor",
+        "Engine/Binaries/Linux/UnrealEditor-Cmd",
+        "Engine/Binaries/Linux/ShaderCompileWorker",
+        "Engine/Binaries/Linux/UnrealPak",
+        "Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll",
+        "Engine/Binaries/DotNET/AutomationTool/AutomationTool.dll",
+        "Engine/Build/BatchFiles/RunUAT.sh",
+    )
+    names = {entry.filename for entry in archive.infolist() if not entry.is_dir() and entry.file_size}
+    if any(prefix + path not in names for path in host_paths):
+        raise Stop("UE Linux host tools are incomplete")
+    if not (build["platform_info"] and build["dev"]
+            and build["required_files"] == build["required_present"] > 0):
+        raise Stop("UE installed Android platform declarations are incomplete")
+
+    modules = inspection["modules"]
+    if (modules["resolved"] != modules["declared"] or not all(modules[name] for name in (
+        "editor", "exact_target_platform", "androidtargetplatformcontrols",
+        "androidtargetplatformsettings", "textureformatastc",
+    ))):
+        raise Stop("UE Linux Android target or ASTC modules are incomplete")
+
+    receipts = inspection["receipts"]
+    if not (receipts["valid"] == receipts["candidates"] and receipts["dev_arm64_with_outputs"]
+            and receipts["BuildProducts_paths"] == receipts["BuildProducts_present"] > 0
+            and receipts["RuntimeDependencies_paths"] == receipts["RuntimeDependencies_present"] > 0):
+        raise Stop("UE Android Development ARM64 receipts or dependencies are incomplete")
+    if not receipts["core_outputs"] == receipts["core_present"] > 0:
+        raise Stop("UE Android Development Core precompiled outputs are incomplete")
 
 
 def dry_run(remote):

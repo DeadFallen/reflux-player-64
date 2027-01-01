@@ -1,6 +1,7 @@
 """Private UE OCI transport. Accepts an existing authorized local ZIP for import."""
 import argparse
 import contextlib
+import hashlib
 import hmac
 import json
 import os
@@ -17,7 +18,6 @@ from e050_ghcr_probe import CDN, DENIED, ProbeError, Registry, basic_auth, requi
 from e050_layer_stream import INDEX_LIMIT, PART, produce_image, verified_stream
 from e050_restore import RESTORE_BUFFERS, prepare, restore
 from ue_zip_probe import Stop
-from verify_android_elf import file_sha256
 
 PACKAGE = "deadfallen/reflux-player-ue-584"
 
@@ -144,28 +144,32 @@ def main():
         # Recheck visibility with the scoped credential before contacting GHCR.
         registry.private_package(pat)
         del pat
-        registry.refresh()
         if writing:
             # No running master ZIP download. Admission here assumes the ZIP is already on disk.
             temp_dir = Path(os.environ.get("RUNNER_TEMP") or args.path.parent)
             budget = DiskBudget(temp_dir, reserve_bytes=UE_RESERVE, reserve_inodes=16)
             budget.check(RESTORE_BUFFERS, 2)
-            require(hmac.compare_digest(file_sha256(args.path), args.sha256), "UE source ZIP digest mismatch")
 
             def send(descriptor, stream):
                 budget.check(PART, 1)
                 registry.store_blob(descriptor, stream)
 
             with args.path.open("rb") as source:
-                manifest, actual = produce_image(source, master, os.urandom(32), temp_dir, send)
+                actual = hashlib.file_digest(source, "sha256").hexdigest()
+                require(hmac.compare_digest(actual, args.sha256), "UE source ZIP digest mismatch")
+                source.seek(0)
+                manifest, actual = produce_image(source, master, os.urandom(32), temp_dir, send,
+                                                 require_android=True)
             require(hmac.compare_digest(actual, args.sha256), "UE source ZIP changed during import")
             run = os.environ.get("GITHUB_RUN_ID", "local")
             require(re.fullmatch(r"\d+|local", run), "invalid run ID")
             registry.refresh()
             registry.push({}, manifest, "linux-584-" + run)
-            print(json.dumps({"manifest": digest(manifest), "zip_sha256": actual, **budget.record()}))
+            print(json.dumps({"manifest": digest(manifest), "zip_sha256": actual,
+                              "android_components_verified": True, **budget.record()}))
         else:
             require(args.pin, "Restore requires --pin")
+            registry.refresh()
             temp_dir = args.path.parent.resolve(strict=True)
             reserve = DiskBudget(temp_dir, reserve_bytes=UE_RESERVE)
             reserve.check(RESTORE_BUFFERS, 2)

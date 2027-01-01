@@ -335,13 +335,13 @@ def object_descriptor(data, kind):
     return {"mediaType": OCI + kind, "digest": digest(data), "size": len(data)}
 
 
-def produce_image(source, master, salt, temp_dir, store, *, part=PART):
+def produce_image(source, master, salt, temp_dir, store, *, part=PART, require_android=False):
     """Send one bounded encrypted layer at a time to store(descriptor, file)."""
     if not 0 < part <= PART:
         raise ValueError("Invalid layer size")
     traced = IndexSource(source)
     with zipfile.ZipFile(traced) as archive:
-        prepare(archive)
+        prepare(archive, require_android=require_android)
     raw_index = encode_index(traced.ranges, traced.size)
     archive_hash = hashlib.sha256()
     key = key_for_image(master, salt)
