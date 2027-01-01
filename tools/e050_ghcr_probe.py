@@ -52,8 +52,10 @@ def report(message):
 
 
 class Registry:
+    allowed_packages = {PACKAGE, BOOTSTRAP_PACKAGE, PRIVATE_PACKAGE}
+
     def __init__(self, package=PACKAGE):
-        require(package in {PACKAGE, BOOTSTRAP_PACKAGE, PRIVATE_PACKAGE}, "unexpected test package")
+        require(package in self.allowed_packages, "unexpected registry package")
         self.package = package
         self.opener = urllib.request.build_opener(NoRedirect())
         self.in_bytes = self.out_bytes = self.requests = 0
@@ -133,30 +135,34 @@ class Registry:
         statuses = self.denied_objects(pin, blob, token) if token else []
         report(f"source_repo_token_http={status} source_repo_object_http={'/'.join(map(str, statuses)) or 'not_issued'}")
 
-    def push(self, blobs, manifest, tag):
+    def start_upload(self, name):
+        require(re.fullmatch(r"sha256:[0-9a-f]{64}", name), "malformed blob digest")
         start = self.url("blobs", "uploads/")
+        _, headers, _ = self.request("POST", start, bearer=self.token, data=b"",
+                                     expected=(202,), limit=0)
+        location = headers.get("Location")
+        require(location, "upload location missing")
+        # An HTTP relative Location is resolved against the upload request URI.
+        upload = urllib.parse.urljoin(start, location)
+        parsed = urllib.parse.urlsplit(upload)
+        require(parsed.scheme == "https" and parsed.hostname == "ghcr.io"
+                and parsed.username is None and parsed.port in (None, 443),
+                "upload location outside registry origin")
+        # GHCR has used the singular /blobs/upload/ form in Location.
+        # Accept either spelling within the fixed package only.
+        prefixes = tuple(f"/v2/{self.package}/blobs/{route}/"
+                         for route in ("upload", "uploads"))
+        prefix = next((p for p in prefixes if parsed.path.startswith(p)), None)
+        require(prefix is not None, "upload location outside fixed package")
+        session = urllib.parse.unquote(parsed.path[len(prefix):])
+        require(session and session not in {".", ".."} and "/" not in session
+                and "\\" not in session and "%" not in session and not parsed.fragment,
+                "invalid upload session path")
+        return upload + ("&" if parsed.query else "?") + urllib.parse.urlencode({"digest": name})
+
+    def push(self, blobs, manifest, tag):
         for name, body in blobs.items():
-            _, headers, _ = self.request("POST", start, bearer=self.token, data=b"",
-                                         expected=(202,), limit=0)
-            location = headers.get("Location")
-            require(location, "upload location missing")
-            # An HTTP relative Location is resolved against the upload request URI.
-            upload = urllib.parse.urljoin(start, location)
-            parsed = urllib.parse.urlsplit(upload)
-            require(parsed.scheme == "https" and parsed.hostname == "ghcr.io"
-                    and parsed.username is None and parsed.port in (None, 443),
-                    "upload location outside registry origin")
-            # GHCR has used the singular /blobs/upload/ form in Location.
-            # Accept either spelling within the fixed package only.
-            prefixes = tuple(f"/v2/{self.package}/blobs/{route}/"
-                             for route in ("upload", "uploads"))
-            prefix = next((p for p in prefixes if parsed.path.startswith(p)), None)
-            require(prefix is not None, "upload location outside fixed package")
-            session = urllib.parse.unquote(parsed.path[len(prefix):])
-            require(session and session not in {".", ".."} and "/" not in session
-                    and "\\" not in session and "%" not in session and not parsed.fragment,
-                    "invalid upload session path")
-            dest = upload + ("&" if parsed.query else "?") + urllib.parse.urlencode({"digest": name})
+            dest = self.start_upload(name)
             self.request("PUT", dest, data=body, bearer=self.token, expected=(201,), limit=0)
         _, headers, _ = self.request("PUT", self.url("manifests", tag), data=manifest,
                                      bearer=self.token, expected=(201,), limit=0)

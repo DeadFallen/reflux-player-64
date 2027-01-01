@@ -81,6 +81,22 @@ disk_guard() {
     python3 "$root/tools/e050_watch_disk.py" --phase "$phase" --path "$work" --path "$publish" \
         --path "${GRADLE_USER_HOME:-$HOME/.gradle}" --path "${TMPDIR:-/tmp}" -- "$@"
 }
+turnkey_log="$P/Saved/package_android_linux_turnkey.log"
+if ! disk_guard turnkey "$engine/Build/BatchFiles/RunUAT.sh" Turnkey \
+    -command=VerifySdk -platform=Android -project="$P/RefluxPlayer.uproject" \
+    -unattended -nop4 -utf8output > "$turnkey_log" 2>&1; then
+    tail -30 "$turnkey_log" >&2
+    fail "Turnkey VerifySdk failed. Full log: $turnkey_log"
+fi
+# Turnkey can exit successfully after reporting an invalid SDK.
+awk '
+    /(^|[[:space:]])Android:[[:space:]]*\(Status=/ {
+        found++
+        if ($0 !~ /Android:[[:space:]]*\(Status=Valid[,)]/) invalid++
+    }
+    END {exit (!found || invalid)}
+' "$turnkey_log" || fail "Turnkey did not report a valid Android SDK. Full log: $turnkey_log"
+
 python3 "$root/tools/verify_android_apk.py" snapshot "$libs" "$work/native.json" --strip "$strip"
 python3 "$P/Tools/set_version.py"
 if ! disk_guard uat "$engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$P/RefluxPlayer.uproject" \

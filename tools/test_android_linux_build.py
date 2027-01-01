@@ -138,6 +138,15 @@ sed 's/|debug$//' "$4" > "$3"
 """, True)
             write(engine / "Build/BatchFiles/RunUAT.sh", """#!/bin/bash
 set -euo pipefail
+if [[ "$1" == Turnkey ]]; then
+    [[ " $* " == *' -command=VerifySdk '* && " $* " == *' -platform=Android '* ]]
+    [[ " $* " != *UpdateIfNeeded* ]]
+    if [[ "${TURNKEY_STATUS:-Valid}" != Missing ]]; then
+        printf 'Turnkey Platform: Android: (Status=%s, Current_Sdk=r27c)\\n' "${TURNKEY_STATUS:-Valid}"
+    fi
+    exit 0
+fi
+printf 'cook\\n' >> "$UAT_CALLS"
 [[ " $* " == *' -cookflavor=ASTC '* && " $* " == *' -clientconfig=Development '* ]]
 [[ " $* " == *' -stagingdirectory='*'/stage '* ]]
 for arg; do
@@ -171,7 +180,7 @@ echo '{}' > "$3/RefluxPlayer/Content/Ours/public.json"
                 write(player / "Build/RefluxLibs" / lib, lib + "|debug")
             env = dict(os.environ, UE=str(engine.parent), JAVA_HOME=str(java),
                        ANDROID_SDK_ROOT=str(sdk), ANDROID_NDK_HOME=str(ndk), FIXTURE=str(fixture),
-                       CHECK_ONLY="0")
+                       CHECK_ONLY="0", UAT_CALLS=str(root / "uat-calls"))
             command = ["bash", str(player / "Tools/package_android_linux.sh")]
             publish = player / "Build/AndroidApp/Linux"
             apk = publish / "RefluxPlayer-0.2.8-android.apk"
@@ -202,6 +211,16 @@ echo '{}' > "$3/RefluxPlayer/Content/Ours/public.json"
                     rejected = subprocess.run(command, env=env, text=True, capture_output=True)
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertIn(error, rejected.stderr)
+                    self.assertEqual(list(publish.iterdir()), [])
+            for state in ("Invalid", "InvalidSdk", "Missing"):
+                with self.subTest(turnkey=state):
+                    write(apk, "prior valid APK")
+                    calls = (root / "uat-calls").read_bytes()
+                    rejected = subprocess.run(command, env=dict(env, TURNKEY_STATUS=state),
+                                              text=True, capture_output=True)
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn("Turnkey did not report a valid Android SDK", rejected.stderr)
+                    self.assertEqual((root / "uat-calls").read_bytes(), calls)
                     self.assertEqual(list(publish.iterdir()), [])
             write(apk, "prior valid APK")
             rejected = subprocess.run(command, env=dict(env, UE=str(root / "absent")),
