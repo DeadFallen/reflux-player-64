@@ -16,21 +16,39 @@ ANDROID_LIBS = {"libandroid.so", "libc.so", "libdl.so", "liblog.so", "libm.so", 
 PAGE = 16384
 
 
-def verify(path, exports, readelf="readelf"):
-    def read(option):
-        return subprocess.check_output([readelf, "-W", option, str(path)], text=True)
+def elf_report(readelf, option, path):
+    return subprocess.check_output([readelf, "-W", option, str(path)], text=True)
 
-    header = read("-h")
+
+def verify_layout(path, readelf="readelf"):
+    header = elf_report(readelf, "-h", path)
     for pattern in (r"Class:\s+ELF64", r"Data:.*little endian", r"Type:\s+DYN", r"Machine:\s+AArch64"):
         if not re.search(pattern, header):
             raise ValueError(f"{path.name}: expected Android AArch64 ELF64 DYN")
-    loads = [line.split() for line in read("-l").splitlines() if line.lstrip().startswith("LOAD ")]
+    loads = [line.split() for line in elf_report(readelf, "-l", path).splitlines()
+             if line.lstrip().startswith("LOAD ")]
     if not loads:
         raise ValueError(f"{path.name}: no PT_LOAD segments")
     for _, offset, address, *_, align in loads:
         alignment = int(align, 16)
-        if alignment < PAGE or alignment & (alignment - 1) or (int(offset, 16) - int(address, 16)) % PAGE:
+        # p_offset and p_vaddr must be congruent at p_align, which itself
+        # must be a power of two and at least the Android 16 KiB page size.
+        if (alignment < PAGE or alignment & (alignment - 1)
+                or (int(offset, 16) - int(address, 16)) % alignment):
             raise ValueError(f"{path.name}: PT_LOAD does not meet 16 KiB alignment")
+    return len(loads)
+
+
+def file_sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify(path, exports, readelf="readelf"):
+    def read(option):
+        return elf_report(readelf, option, path)
+
+    loads = verify_layout(path, readelf)
     dynamic = read("-d")
     needed = set(re.findall(r"\(NEEDED\).*?\[([^]]+)\]", dynamic))
     if needed - ANDROID_LIBS:
@@ -45,8 +63,8 @@ def verify(path, exports, readelf="readelf"):
             symbols.add(columns[7].split("@")[0])
     if exports - symbols:
         raise ValueError(f"{path.name}: missing exports {', '.join(sorted(exports - symbols))}")
-    sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    return (f"{path.name} ELF64/AArch64/DYN LOAD={len(loads)} page=16KiB "
+    sha = file_sha256(path)
+    return (f"{path.name} ELF64/AArch64/DYN LOAD={loads} page=16KiB "
             f"needed={','.join(sorted(needed))} exports={','.join(sorted(exports))} sha256={sha}")
 
 

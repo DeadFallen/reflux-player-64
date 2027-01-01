@@ -4,13 +4,14 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import struct
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
-from verify_android_elf import EXPORTS, verify
+from verify_android_elf import EXPORTS, verify, verify_layout
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -38,6 +39,23 @@ class LinuxBuildTest(unittest.TestCase):
             needed = "(NEEDED) Shared library: [libc.so.6]"
             with self.assertRaisesRegex(ValueError, "DT_NEEDED"):
                 verify(elf, EXPORTS[elf.name])
+
+    def test_readelf_on_synthetic_elf_headers(self):
+        with tempfile.TemporaryDirectory() as work:
+            elf = Path(work) / "libUnreal.so"
+            ident = b"\x7fELF\x02\x01\x01" + bytes(9)
+            for machine, alignment, failure in ((183, 16384, None), (62, 16384, "AArch64"),
+                                                (183, 4096, "alignment")):
+                with self.subTest(machine=machine, alignment=alignment):
+                    header = struct.pack("<16sHHIQQQIHHHHHH", ident, 3, machine, 1, 0,
+                                         64, 0, 0, 64, 56, 1, 0, 0, 0)
+                    segment = struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, 120, 120, alignment)
+                    elf.write_bytes(header + segment)
+                    if failure:
+                        with self.assertRaisesRegex(ValueError, failure):
+                            verify_layout(elf)
+                    else:
+                        self.assertEqual(verify_layout(elf), 1)
 
     def test_sdkmanager_discovery_without_path_entry(self):
         with tempfile.TemporaryDirectory() as work:
@@ -78,7 +96,8 @@ class LinuxBuildTest(unittest.TestCase):
             (player / "Tools").mkdir(parents=True)
             for path in ("check_clean.py", "package_android_linux.sh"):
                 shutil.copyfile(ROOT / "Player/Tools" / path, player / "Tools" / path)
-            shutil.copyfile(ROOT / "tools/verify_android_elf.py", root / "tools/verify_android_elf.py")
+            for name in ("verify_android_elf.py", "verify_android_apk.py"):
+                shutil.copyfile(ROOT / "tools" / name, root / "tools" / name)
             write(player / "Tools/set_version.py")
             write(player / "Tools/version.txt", "0.2.8")
             write(player / "Content/Pack/Index.json", '{"tex":[],"snd":[],"mesh":[]}')
@@ -100,17 +119,27 @@ echo "native-code: 'arm64-v8a'"
 """, True)
             symbols = "\n".join(f"{i}: 0000 8 FUNC GLOBAL DEFAULT 1 {name}"
                                 for i, name in enumerate(sorted(set.union(*EXPORTS.values())), 1))
-            write(ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf", f"""#!/bin/sh
+            bin_dir = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+            write(bin_dir / "llvm-readelf", f"""#!/bin/sh
 case "$2" in
--h) printf '%s\\n' 'Class: ELF64' 'Data: little endian' 'Type: DYN' 'Machine: AArch64' ;;
--l) echo 'LOAD 0x0000 0x4000 0x4000 0x1 0x1 R E 0x4000' ;;
+-h) machine=AArch64
+    if grep -q wrong-arch "$3"; then machine=X86-64; fi
+    printf '%s\\n' 'Class: ELF64' 'Data: little endian' 'Type: DYN' "Machine: $machine" ;;
+-l) alignment=0x4000
+    if grep -q unaligned "$3"; then alignment=0x1000; fi
+    echo "LOAD 0x0000 0x4000 0x4000 0x1 0x1 R E $alignment" ;;
 -d) echo '(NEEDED) Shared library: [libc.so]' ;;
 --dyn-syms) printf '%s\\n' '{symbols}' ;;
 esac
 """, True)
+            write(bin_dir / "llvm-strip", """#!/bin/sh
+[ "$1" = --strip-unneeded ] && [ "$2" = -o ] || exit 1
+sed 's/|debug$//' "$4" > "$3"
+""", True)
             write(engine / "Build/BatchFiles/RunUAT.sh", """#!/bin/bash
 set -euo pipefail
 [[ " $* " == *' -cookflavor=ASTC '* && " $* " == *' -clientconfig=Development '* ]]
+[[ " $* " == *' -stagingdirectory='*'/stage '* ]]
 for arg; do
     case "$arg" in -archivedirectory=*) output=${arg#*=} ;; esac
 done
@@ -125,26 +154,62 @@ echo '{}' > "$3/RefluxPlayer/Content/Ours/public.json"
             with zipfile.ZipFile(obb, "w") as archive:
                 archive.writestr("RefluxPlayer/Content/Paks/fake.pak", b"fixture")
             fixture = root / "fixture.apk"
-            with zipfile.ZipFile(fixture, "w") as archive:
-                archive.writestr("assets/main.obb.png", obb.getvalue())
-                for lib in (*EXPORTS, "libUnreal.so"):
-                    archive.writestr("lib/arm64-v8a/" + lib, b"fixture")
+            first, second, _ = EXPORTS
+            payloads = {f"lib/arm64-v8a/{lib}": lib.encode() + b"|debug" for lib in EXPORTS}
+            # AGP is permitted to strip debug sections from the second input.
+            payloads[f"lib/arm64-v8a/{second}"] = second.encode()
+            payloads["lib/arm64-v8a/libUnreal.so"] = b"fixture-unreal"
+            payloads["lib/arm64-v8a/libExtra.so"] = b"fixture-extra"
+            payloads["assets/main.obb.png"] = obb.getvalue()
+
+            def make_apk(overrides=None):
+                with zipfile.ZipFile(fixture, "w") as archive:
+                    for name, data in (payloads | (overrides or {})).items():
+                        archive.writestr(name, data)
+
             for lib in EXPORTS:
-                write(player / "Build/RefluxLibs" / lib, "fixture")
+                write(player / "Build/RefluxLibs" / lib, lib + "|debug")
             env = dict(os.environ, UE=str(engine.parent), JAVA_HOME=str(java),
-                       ANDROID_SDK_ROOT=str(sdk), ANDROID_NDK_HOME=str(ndk), FIXTURE=str(fixture))
+                       ANDROID_SDK_ROOT=str(sdk), ANDROID_NDK_HOME=str(ndk), FIXTURE=str(fixture),
+                       CHECK_ONLY="0")
             command = ["bash", str(player / "Tools/package_android_linux.sh")]
+            publish = player / "Build/AndroidApp/Linux"
+            apk = publish / "RefluxPlayer-0.2.8-android.apk"
+            write(apk, "previous")
+            legacy = player / "Build/AndroidApp/RefluxPlayer-0.2.7-android.apk"
+            write(legacy, "legacy")
             subprocess.run(command, env=dict(env, CHECK_ONLY="1"), check=True, capture_output=True)
+            self.assertEqual(apk.read_text(), "previous")
+            make_apk()
             result = subprocess.run(command, env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            apk = player / "Build/AndroidApp/RefluxPlayer-0.2.8-android.apk"
+            self.assertIn("matches=input", result.stdout)
+            self.assertIn("matches=strip-unneeded", result.stdout)
+            self.assertIn("libUnreal.so ELF64", result.stdout)
+            self.assertIn("libExtra.so ELF64", result.stdout)
             self.assertEqual(apk.read_bytes(), fixture.read_bytes())
-            with zipfile.ZipFile(fixture, "a") as archive:
-                archive.writestr("lib/x86_64/libUnexpected.so", b"fixture")
-            rejected = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertFalse(legacy.exists())
+
+            for updates, error in (
+                ({"lib/x86_64/libUnexpected.so": b"fixture"}, "Unexpected APK native layout"),
+                ({"lib/arm64-v8a/libUnreal.so": b"unaligned"}, "libUnreal.so: PT_LOAD"),
+                ({"lib/arm64-v8a/libExtra.so": b"wrong-arch"}, "libExtra.so: expected Android AArch64"),
+                ({f"lib/arm64-v8a/{first}": b"stale|debug"}, f"{first}: APK differs"),
+            ):
+                with self.subTest(error=error):
+                    write(apk, "prior valid APK")
+                    make_apk(updates)
+                    rejected = subprocess.run(command, env=env, text=True, capture_output=True)
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn(error, rejected.stderr)
+                    self.assertEqual(list(publish.iterdir()), [])
+            write(apk, "prior valid APK")
+            rejected = subprocess.run(command, env=dict(env, UE=str(root / "absent")),
+                                      text=True, capture_output=True)
             self.assertNotEqual(rejected.returncode, 0)
-            self.assertIn("Unexpected APK native layout", rejected.stderr)
-            self.assertNotEqual(apk.read_bytes(), fixture.read_bytes())
+            self.assertIn("Missing tool", rejected.stderr)
+            self.assertEqual(list(publish.iterdir()), [])
+            self.assertTrue(list((player / "Saved").glob("AndroidLinux.previous.*/old-layout/" + legacy.name)))
 
 
 if __name__ == "__main__":

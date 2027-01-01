@@ -7,17 +7,42 @@ root=$(dirname "$P")
 config=${1:-Development}
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 [[ "$(uname -sm)" == "Linux x86_64" ]] || fail "Expected an x86_64 Linux host"
+publish="$P/Build/AndroidApp/Linux"
+if [[ ${CHECK_ONLY:-0} != 1 ]]; then
+    # Serialize Linux packagers and withdraw previous outputs before preflight.
+    mkdir -p "$P/Saved"
+    exec 9>"$P/Saved/AndroidLinux.lock"
+    flock -n 9 || fail "An Android Linux packaging run is already active"
+    [[ ! -L "$publish" ]] || fail "Linux output directory must not be a symlink"
+    mkdir -p "$publish"
+    previous=("$publish"/*.apk "$P/Build/AndroidApp"/RefluxPlayer-*-android.apk)
+    if (( ${#previous[@]} )); then
+        retired=$(mktemp -d "$P/Saved/AndroidLinux.previous.XXXXXX")
+        # Also withdraw outputs from the old Linux layout. Keep the files for manual use.
+        mkdir "$retired/current-layout" "$retired/old-layout"
+        for artifact in "${previous[@]}"; do
+            if [[ "$artifact" == "$publish/"* ]]; then
+                mv -- "$artifact" "$retired/current-layout/"
+            else
+                mv -- "$artifact" "$retired/old-layout/"
+            fi
+        done
+        printf 'Previous APKs moved to %s\n' "$retired"
+    fi
+fi
 [[ "$config" == Development || "$config" == Shipping ]] || fail "Use Development or Shipping"
 engine="${UE:?Set UE to the installed Linux UE 5.8.4 root}/Engine"
 sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-"$HOME/Android/Sdk"}}
 ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/27.2.12479018"}
 tools="$sdk/build-tools/${ANDROID_BUILD_TOOLS:-36.0.0}"
-readelf="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+ndk_bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+readelf="$ndk_bin/llvm-readelf"
+strip="$ndk_bin/llvm-strip"
 libs="$P/Build/RefluxLibs"
 
 for tool in "$engine/Build/BatchFiles/RunUAT.sh" "$engine/Binaries/Linux/UnrealPak" \
             "${JAVA_HOME:?Set JAVA_HOME to a Java 21 JDK}/bin/java" "$JAVA_HOME/bin/javac" \
-            "$tools/aapt2" "$tools/apksigner" "$tools/zipalign" "$readelf"; do
+            "$tools/aapt2" "$tools/apksigner" "$tools/zipalign" "$readelf" "$strip"; do
     [[ -x "$tool" ]] || fail "Missing tool: $tool"
 done
 jdk=$("$JAVA_HOME/bin/java" -version 2>&1)
@@ -45,15 +70,16 @@ fi
 
 export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" NDKROOT="$ndk" NDK_ROOT="$ndk" ANDROID_NDK_HOME="$ndk"
 export PATH="$JAVA_HOME/bin:$PATH"
-mkdir -p "$P/Saved" "$P/Build/AndroidApp"
 work=$(mktemp -d "$P/Saved/AndroidLinux.XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+pending=
+trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
 log="$P/Saved/package_android_linux.log"
 extract_log="$P/Saved/package_android_linux_extract.log"
+python3 "$root/tools/verify_android_apk.py" snapshot "$libs" "$work/native.json" --strip "$strip"
 python3 "$P/Tools/set_version.py"
 if ! "$engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$P/RefluxPlayer.uproject" \
     -target=RefluxPlayer -platform=Android -cookflavor=ASTC -clientconfig="$config" \
-    -build -cook -pak -stage -package -archive -archivedirectory="$work/out" \
+    -build -cook -pak -stage -stagingdirectory="$work/stage" -package -archive -archivedirectory="$work/out" \
     -unattended -nop4 -utf8output -nodebuginfo > "$log" 2>&1; then
     tail -40 "$log" >&2
     fail "BuildCookRun failed. Full log: $log"
@@ -72,23 +98,7 @@ for property in "package: name='com.refluxplayer.app'" "sdkVersion:'29'" \
                 "targetSdkVersion:'36'" "native-code: 'arm64-v8a'"; do
     [[ "$badging" == *"$property"* ]] || fail "APK is missing $property"
 done
-# Inspect every native entry before reading the three Reflux payloads.
-mkdir -p "$work/native"
-python3 - "$apk" "$work/native" <<'PY'
-from pathlib import Path
-import sys
-import zipfile
-
-expected = {"libUnreal.so", "libRefluxImporter.so", "libreflux_astc.so", "libreflux_video.so"}
-with zipfile.ZipFile(sys.argv[1]) as apk:
-    native = [n for n in apk.namelist() if n.startswith("lib/") and n.endswith(".so")]
-    names = {n.removeprefix("lib/arm64-v8a/") for n in native}
-    if len(names) != len(native) or any("/" in n for n in names) or expected - names:
-        sys.exit("Unexpected APK native layout")
-    for library in expected - {"libUnreal.so"}:
-        Path(sys.argv[2], library).write_bytes(apk.read("lib/arm64-v8a/" + library))
-PY
-python3 "$root/tools/verify_android_elf.py" "$work/native" --readelf "$readelf"
+python3 "$root/tools/verify_android_apk.py" audit "$apk" "$work/native.json" --readelf "$readelf"
 
 # Configuration uses the APK's embedded OBB and a single pak (no IoStore).
 unzip -p "$apk" assets/main.obb.png > "$work/main.obb"
@@ -105,6 +115,13 @@ fi
 (( ${#cooked[@]} == 1 )) || fail "Expected one cooked Content directory"
 cp -a "${cooked[0]}/." "$content/"
 python3 "$P/Tools/check_clean.py" "$content"
-name="RefluxPlayer-$(cat "$P/Tools/version.txt")-android.apk"
-mv -f -- "$apk" "$P/Build/AndroidApp/$name"
-sha256sum "$P/Build/AndroidApp/$name"
+version=$(cat "$P/Tools/version.txt")
+[[ "$version" =~ ^[0-9]+([.][0-9]+)+([+-][A-Za-z0-9.-]+)?$ ]] || fail "Invalid APK version"
+name="RefluxPlayer-$version-android.apk"
+hash=$(sha256sum "$apk")
+# Move to a hidden pending filename on the destination filesystem, then rename.
+pending=$(mktemp "$publish/.apk.XXXXXX")
+mv -f -- "$apk" "$pending"
+mv -T -- "$pending" "$publish/$name"
+pending=
+printf '%s  %s\n' "${hash%% *}" "$publish/$name"
