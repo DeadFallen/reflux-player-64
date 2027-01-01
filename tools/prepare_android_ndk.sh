@@ -22,7 +22,7 @@ if [[ -z "$manager" ]]; then
 fi
 test -x "$manager"
 notice() { printf '::notice::%s\n' "$*"; }
-notice "sdkmanager=${manager#"$sdk/"} version=$("$manager" --sdk_root="$sdk" --version | tail -n 1)"
+notice "sdkmanager=${manager#"$sdk/"} version=$("$manager" --sdk_root="$sdk" --version | awk 'NF {version=$0} END {print version}')"
 if [[ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang" ]]; then
     # Hosted images normally have the Android SDK licenses installed.
     "$manager" --sdk_root="$sdk" --install "ndk;$revision"

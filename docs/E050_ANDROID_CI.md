@@ -652,3 +652,57 @@ tools/build_android.sh и native/build.sh жёстко используют darw
 ### E-050.3 — независимая проверка первого CI (2027-01-01)
 
 По предложению ChatGPT владелец вручную запустил [run 53135719084](https://github.com/DeadFallen/reflux-player-64/actions/runs/53135719084), commit fe9b807, job 164541984361. Независимо проверены статусы и лог: Ubuntu 24.04.5, checkout и Bash syntax успешны, .NET SDK 10 присутствует. Установка NDK завершилась кодом 127: `sdkmanager: command not found`. Компиляция и ELF-проверка пропущены. Отсутствие команды в PATH не доказывает отсутствие Command-line Tools. Следующий шаг: обнаружить SDK и sdkmanager, при необходимости установить Command-line Tools, проверить NDK 27.2.12479018 и только после исправления повторить CI. UE не загружать. ChatGPT не менял сборочные скрипты и не запускал повторный CI; E-050.3 открыт. По указанию владельца независимые ревизии, действия, решения, ошибки и результаты ChatGPT также документировать в профильных документах, обновляя дорожную карту при изменении подтверждённого статуса.
+
+### E-050.3 — Linux-упаковщик на локальной фикстуре
+
+`Player/Tools/package_android_linux.sh` принимает `Development` по умолчанию
+или `Shipping`. Ему нужны уже подготовленные `UE` (корень UE 5.8.4),
+`JAVA_HOME` (JDK 21), Android API 36, NDK 27.2.12479018 и Build Tools
+36.0.0 по умолчанию. При необходимости указать другую установленную версию
+через `ANDROID_BUILD_TOOLS`. Три Android .so берутся из `Player/Build/RefluxLibs`.
+Для проверки входных файлов без запуска движка использовать
+`CHECK_ONLY=1 bash Player/Tools/package_android_linux.sh Development`.
+
+Скрипт сохраняет BuildCookRun Android ASTC, использует Linux UnrealPak
+и подтверждает подпись, ZIP-выравнивание, package ID, SDK 29/36 и ABI.
+Три Reflux .so проходят ELF-проверку до упаковки и повторно из APK.
+Проверка содержимого ожидает текущую схему с одним pak во встроенном OBB.
+При другом раскладе скрипт останавливается перед публикацией. Логи UAT
+и UnrealPak остаются в `Player/Saved`. Готовый APK появляется в
+`Player/Build/AndroidApp` только после проверок.
+
+Три локальных теста `python3 -B tools/test_android_linux_build.py` прошли.
+Они проверяют поиск sdkmanager вне PATH и покрывают положительный путь с имитацией инструментов, отказ на другом
+ABI, нарушение 16-КиБ выравнивания и недопустимую зависимость ELF.
+Реальные Turnkey, UAT, UnrealPak, упаковка и запуск APK требуют готового UE.
+
+### E-050.3 — успешная сборка трёх Android ARM64 библиотек
+
+Первый run 53135719084 завершился до компиляции на `sdkmanager: command
+not found`. В native workflow теперь выбирается JDK 21. Поиск sdkmanager
+проверяет `cmdline-tools/latest/bin`, версионные каталоги SDK и PATH.
+Если инструменты отсутствуют, запасной путь получает официальный архив
+Google с проверкой размера и контрольной суммы по метаданным репозитория.
+В [run 53136167251](https://github.com/DeadFallen/reflux-player-64/actions/runs/53136167251)
+на `f27867c` использован уже установленный `cmdline-tools/latest/bin/sdkmanager`.
+NDK 27.2.12479018 успешно установлен и проверен. Запасная установка CLI
+в этом запуске не понадобилась.
+
+Linux AotPatch явно восстанавливает существующую зависимость Mono.Cecil
+через Microsoft.NET.ILLink.Tasks 10.0.14. У Android NativeAOT на Linux
+явно задан max-page-size=16384. Publish NativeAOT для
+linux-bionic-arm64 и сборка обеих C/C++ библиотек прошли. Проверялись ELF64
+AArch64 DYN, размеры выравнивания и соответствие смещений каждого PT_LOAD,
+допустимые Android DT_NEEDED, отсутствие RPATH/RUNPATH и обязательные
+функции в таблице динамических экспортов.
+
+| Библиотека | PT_LOAD ≥ 16 КиБ | DT_NEEDED | Проверенные экспорты |
+|---|---:|---|---|
+| libRefluxImporter.so | 4 | libc.so, libdl.so, liblog.so, libm.so, libz.so | reflux_import, reflux_progress, reflux_set_video, reflux_unzip_game |
+| libreflux_astc.so | 4 | libc.so, libdl.so, libm.so | reflux_astc_encode |
+| libreflux_video.so | 3 | libc.so, libdl.so, liblog.so, libmediandk.so | reflux_video_begin, reflux_video_end, reflux_video_push, reflux_video_shrink |
+
+SHA-256 каждого файла приведён в аннотациях [job 164543385378](https://github.com/DeadFallen/reflux-player-64/actions/runs/53136167251/job/164543385378).
+Job проверял библиотеки на хосте. Загрузка через Android dlopen и запуск на
+Redmi остаются открытыми. Версии входов для повторяемой упаковки предстоит
+закрепить отдельно. UE не скачивался и APK не собирался.
