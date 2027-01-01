@@ -96,7 +96,7 @@ class LinuxBuildTest(unittest.TestCase):
             (player / "Tools").mkdir(parents=True)
             for path in ("check_clean.py", "package_android_linux.sh"):
                 shutil.copyfile(ROOT / "Player/Tools" / path, player / "Tools" / path)
-            for name in ("verify_android_elf.py", "verify_android_apk.py"):
+            for name in ("verify_android_elf.py", "verify_android_apk.py", "e050_disk.py", "e050_watch_disk.py"):
                 shutil.copyfile(ROOT / "tools" / name, root / "tools" / name)
             write(player / "Tools/set_version.py")
             write(player / "Tools/version.txt", "0.2.8")

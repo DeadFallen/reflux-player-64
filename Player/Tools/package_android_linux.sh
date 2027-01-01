@@ -75,9 +75,15 @@ pending=
 trap 'rm -rf -- "$work"; if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
 log="$P/Saved/package_android_linux.log"
 extract_log="$P/Saved/package_android_linux_extract.log"
+disk_guard() {
+    local phase=$1
+    shift
+    python3 "$root/tools/e050_watch_disk.py" --phase "$phase" --path "$work" --path "$publish" \
+        --path "${GRADLE_USER_HOME:-$HOME/.gradle}" --path "${TMPDIR:-/tmp}" -- "$@"
+}
 python3 "$root/tools/verify_android_apk.py" snapshot "$libs" "$work/native.json" --strip "$strip"
 python3 "$P/Tools/set_version.py"
-if ! "$engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$P/RefluxPlayer.uproject" \
+if ! disk_guard uat "$engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$P/RefluxPlayer.uproject" \
     -target=RefluxPlayer -platform=Android -cookflavor=ASTC -clientconfig="$config" \
     -build -cook -pak -stage -stagingdirectory="$work/stage" -package -archive -archivedirectory="$work/out" \
     -unattended -nop4 -utf8output -nodebuginfo > "$log" 2>&1; then
@@ -101,19 +107,19 @@ done
 python3 "$root/tools/verify_android_apk.py" audit "$apk" "$work/native.json" --readelf "$readelf"
 
 # Configuration uses the APK's embedded OBB and a single pak (no IoStore).
-unzip -p "$apk" assets/main.obb.png > "$work/main.obb"
-unzip -q "$work/main.obb" 'RefluxPlayer/Content/*' -d "$work/obb"
+disk_guard obb unzip -p "$apk" assets/main.obb.png > "$work/main.obb" 2> "$extract_log"
+disk_guard obb unzip -q "$work/main.obb" 'RefluxPlayer/Content/*' -d "$work/obb" >> "$extract_log" 2>&1
 content="$work/obb/RefluxPlayer/Content"
 paks=("$content"/Paks/*.pak)
 (( ${#paks[@]} == 1 )) || fail "Expected one embedded Reflux pak; audit stops on other layouts"
 mkdir -p "$work/pak"
-"$engine/Binaries/Linux/UnrealPak" "${paks[0]}" -Extract "$work/pak" > "$extract_log" 2>&1
+disk_guard pak "$engine/Binaries/Linux/UnrealPak" "${paks[0]}" -Extract "$work/pak" >> "$extract_log" 2>&1
 mapfile -d '' -t cooked < <(find "$work/pak" -type d -path '*/RefluxPlayer/Content' -print0)
 if (( ${#cooked[@]} == 0 )) && [[ -d "$work/pak/Content" ]]; then
     cooked=("$work/pak/Content")
 fi
 (( ${#cooked[@]} == 1 )) || fail "Expected one cooked Content directory"
-cp -a "${cooked[0]}/." "$content/"
+disk_guard audit-copy cp -a "${cooked[0]}/." "$content/" >> "$extract_log" 2>&1
 python3 "$P/Tools/check_clean.py" "$content"
 version=$(cat "$P/Tools/version.txt")
 [[ "$version" =~ ^[0-9]+([.][0-9]+)+([+-][A-Za-z0-9.-]+)?$ ]] || fail "Invalid APK version"
@@ -121,7 +127,7 @@ name="RefluxPlayer-$version-android.apk"
 hash=$(sha256sum "$apk")
 # Move to a hidden pending filename on the destination filesystem, then rename.
 pending=$(mktemp "$publish/.apk.XXXXXX")
-mv -f -- "$apk" "$pending"
+disk_guard publish mv -f -- "$apk" "$pending" >> "$extract_log" 2>&1
 mv -T -- "$pending" "$publish/$name"
 pending=
 printf '%s  %s\n' "${hash%% *}" "$publish/$name"
