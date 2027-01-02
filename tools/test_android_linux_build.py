@@ -75,6 +75,25 @@ class LinuxBuildTest(unittest.TestCase):
                                     env=env, check=True, text=True, capture_output=True)
             self.assertIn("sdkmanager=cmdline-tools/12.0/bin/sdkmanager", result.stdout)
             self.assertIn(f"ANDROID_NDK_HOME={ndk}", output.read_text())
+            manager.write_text("""#!/bin/sh
+set -eu
+sdk=${1#--sdk_root=}
+shift
+case "$*" in
+    --version) echo 12.0 ;;
+    '--install platforms;android-36 build-tools;36.0.0')
+        mkdir -p "$sdk/platforms/android-36" "$sdk/build-tools/36.0.0"
+        echo fixture > "$sdk/platforms/android-36/android.jar"
+        for tool in aapt2 apksigner zipalign; do
+            touch "$sdk/build-tools/36.0.0/$tool"
+            chmod +x "$sdk/build-tools/36.0.0/$tool"
+        done ;;
+    *) exit 2 ;;
+esac
+""")
+            command = ["bash", str(ROOT / "tools/prepare_android_ndk.sh"), "--with-sdk36"]
+            prepared = subprocess.run(command, env=env, check=True, text=True, capture_output=True)
+            self.assertIn("android_platform=36 build_tools=36.0.0", prepared.stdout)
 
     def test_linux_packaging_fixture(self):
         with tempfile.TemporaryDirectory() as work:
@@ -96,7 +115,8 @@ class LinuxBuildTest(unittest.TestCase):
             (player / "Tools").mkdir(parents=True)
             for path in ("check_clean.py", "package_android_linux.sh"):
                 shutil.copyfile(ROOT / "Player/Tools" / path, player / "Tools" / path)
-            for name in ("verify_android_elf.py", "verify_android_apk.py", "e050_disk.py", "e050_watch_disk.py"):
+            for name in ("verify_android_elf.py", "verify_android_apk.py", "e050_disk.py",
+                         "e050_watch_disk.py", "android_turnkey_status.awk"):
                 shutil.copyfile(ROOT / "tools" / name, root / "tools" / name)
             write(player / "Tools/set_version.py")
             write(player / "Tools/version.txt", "0.2.8")

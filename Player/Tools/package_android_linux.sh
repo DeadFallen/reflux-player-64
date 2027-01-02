@@ -88,14 +88,8 @@ if ! disk_guard turnkey "$engine/Build/BatchFiles/RunUAT.sh" Turnkey \
     tail -30 "$turnkey_log" >&2
     fail "Turnkey VerifySdk failed. Full log: $turnkey_log"
 fi
-# Turnkey can exit successfully after reporting an invalid SDK.
-awk '
-    /(^|[[:space:]])Android:[[:space:]]*\(Status=/ {
-        found++
-        if ($0 !~ /Android:[[:space:]]*\(Status=Valid[,)]/) invalid++
-    }
-    END {exit (!found || invalid)}
-' "$turnkey_log" || fail "Turnkey did not report a valid Android SDK. Full log: $turnkey_log"
+awk -f "$root/tools/android_turnkey_status.awk" "$turnkey_log" ||
+    fail "Turnkey did not report a valid Android SDK. Full log: $turnkey_log"
 
 python3 "$root/tools/verify_android_apk.py" snapshot "$libs" "$work/native.json" --strip "$strip"
 python3 "$P/Tools/set_version.py"

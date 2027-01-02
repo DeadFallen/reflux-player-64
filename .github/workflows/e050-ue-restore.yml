@@ -1,0 +1,120 @@
+name: E-050.4 private UE restore and Turnkey
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: e050-ue-private-import
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    if: >-
+      github.repository == 'DeadFallen/reflux-player-64' && github.actor == 'DeadFallen' &&
+      github.triggering_actor == 'DeadFallen' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: e050-ue-restore
+    steps:
+      - name: Checkout the protected main SHA
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+
+      - name: Check restore configuration and read-only credential
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.E050_UE_READ_TOKEN }}
+          E050_UE_MASTER_KEY: ${{ secrets.E050_UE_MASTER_KEY }}
+          E050_UE_PRIVATE_PACKAGE_VERIFIED: ${{ vars.E050_UE_PRIVATE_PACKAGE_VERIFIED }}
+        run: |
+          test "$E050_UE_PRIVATE_PACKAGE_VERIFIED" = deadfallen/reflux-player-ue-584
+          [[ "$E050_UE_MASTER_KEY" =~ ^[[:xdigit:]]{64}$ ]]
+          test -n "$GH_TOKEN"
+          test "$(gh api user --jq .login)" = DeadFallen
+          gh api --include user | awk '
+              tolower($1) == "x-oauth-scopes:" {
+                  sub(/\r$/, "")
+                  if (NF == 2 && $2 == "read:packages") valid = 1
+              }
+              END {exit !valid}
+          ' || { echo "::error::Use a classic PAT with only read:packages for restore."; exit 1; }
+          jq -e '
+              .schema_version == 1 and (.unreal_engine |
+                  .version == "5.8.4" and .package == "ghcr.io/deadfallen/reflux-player-ue-584" and
+                  (.manifest | test("^sha256:[a-f0-9]{64}$")) and
+                  (.zip_sha256 | test("^[a-f0-9]{64}$")))
+          ' ci/android-build.lock >/dev/null
+
+      - name: Prepare the pinned Android SDK on Ubuntu
+        shell: bash
+        run: |
+          if ! /usr/bin/python3 -I -c 'import cryptography'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends python3-cryptography
+          fi
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          bash tools/prepare_android_ndk.sh --with-sdk36
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME" >> "$GITHUB_ENV"
+          {
+            echo '### Before cold restore'
+            echo '~~~text'
+            free -b
+            df -B1 -- "$RUNNER_TEMP"
+            df -i -- "$RUNNER_TEMP"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Restore over HTTPS by pinned OCI and ZIP digests
+        shell: bash
+        env:
+          E050_UE_REGISTRY_USER: DeadFallen
+          E050_UE_REGISTRY_TOKEN: ${{ secrets.E050_UE_READ_TOKEN }}
+          E050_UE_MASTER_KEY: ${{ secrets.E050_UE_MASTER_KEY }}
+          E050_UE_PRIVATE_PACKAGE_VERIFIED: ${{ vars.E050_UE_PRIVATE_PACKAGE_VERIFIED }}
+        run: |
+          manifest=$(jq -er '.unreal_engine.manifest' ci/android-build.lock)
+          zip_sha=$(jq -er '.unreal_engine.zip_sha256' ci/android-build.lock)
+          echo '### Cold restore disk metrics' >> "$GITHUB_STEP_SUMMARY"
+          /usr/bin/python3 -E -s -B tools/e050_ue_transport.py restore "$RUNNER_TEMP/ue-584" \
+            --pin "$manifest" --sha256 "$zip_sha" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify Linux host tools and Android Turnkey
+        shell: bash
+        run: |
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NDKROOT="$ANDROID_NDK_HOME" NDK_ROOT="$ANDROID_NDK_HOME"
+          engine="$RUNNER_TEMP/ue-584/Engine"
+          uat="$engine/Build/BatchFiles/RunUAT.sh"
+          for tool in "$uat" "$engine/Binaries/Linux/UnrealEditor" "$engine/Binaries/Linux/UnrealEditor-Cmd" \
+                      "$engine/Binaries/Linux/UnrealPak" "$engine/Binaries/Linux/ShaderCompileWorker"; do
+            test -x "$tool"
+          done
+          log="$RUNNER_TEMP/ue-turnkey.log"
+          guard_log="$RUNNER_TEMP/ue-turnkey-disk.log"
+          result=0
+          /usr/bin/python3 -B tools/e050_watch_disk.py --phase turnkey --path "$RUNNER_TEMP" \
+            --path "$GITHUB_WORKSPACE" --path "${TMPDIR:-/tmp}" -- \
+            bash -c 'exec "$@" > "$0" 2>&1' "$log" "$uat" Turnkey \
+              -command=VerifySdk -platform=Android -project="$GITHUB_WORKSPACE/Player/RefluxPlayer.uproject" \
+              -unattended -nop4 -utf8output > "$guard_log" 2>&1 || result=$?
+          {
+            echo '### Turnkey disk metrics'
+            awk '/^disk_sample /' "$guard_log"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if (( result != 0 )); then
+            echo "::error::Turnkey VerifySdk failed (exit $result)."
+            exit "$result"
+          fi
+          if ! awk -v report=1 -f tools/android_turnkey_status.awk "$log" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "::error::Turnkey did not report a valid Android SDK."
+            exit 1
+          fi
+          echo 'Android Turnkey VerifySdk reported Valid.' | tee -a "$GITHUB_STEP_SUMMARY"
